@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="A zoning and land-use block planner. Paint parcels, then see land-use mix, estimated population and jobs, park space per resident, road share and a simple walkability score.">
+  <meta name="theme-color" content="#f3efe6">
+  <title>City Planner</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231a1714'/%3E%3Crect x='5' y='5' width='10' height='10' fill='%23e3a857'/%3E%3Crect x='17' y='5' width='10' height='10' fill='%237fae6b'/%3E%3Crect x='5' y='17' width='10' height='10' fill='%23c95a5a'/%3E%3Crect x='17' y='17' width='10' height='10' fill='%236f8fc4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-header">
+      <svg class="mark" viewBox="0 0 44 44" aria-hidden="true">
+        <rect width="44" height="44" rx="10" fill="#1a1714"/>
+        <rect x="7" y="7" width="14" height="14" fill="#e3a857"/>
+        <rect x="23" y="7" width="14" height="14" fill="#7fae6b"/>
+        <rect x="7" y="23" width="14" height="14" fill="#c95a5a"/>
+        <rect x="23" y="23" width="14" height="14" fill="#6f8fc4"/>
+      </svg>
+      <div>
+        <h1>City Planner</h1>
+        <p class="lede">Paint a grid of parcels with land uses. See the mix, who might live and work there, how much park each resident gets, and how walkable it is. A thinking tool, not a plan.</p>
+      </div>
+    </header>
+
+    <div class="banner"><strong>Example assumptions.</strong> The densities, household sizes and walking distances are made-up starting points you can edit below. They are not real planning data or standards.</div>
+
+    <div class="layout">
+      <div>
+        <section class="panel" aria-labelledby="map-title">
+          <div class="panel-head">
+            <h2 id="map-title">Map</h2>
+            <span class="hint" id="cursor-readout" style="margin:0"></span>
+          </div>
+
+          <div class="palette" id="palette" role="radiogroup" aria-label="Land use"></div>
+
+          <div class="canvas-bar">
+            <div class="toolbar" id="tools" role="toolbar" aria-label="Paint tools">
+              <button type="button" class="tool" data-tool="paint" aria-pressed="true" title="Drag to paint (B)">Brush</button>
+              <button type="button" class="tool" data-tool="rect" aria-pressed="false" title="Drag a rectangle to fill (R)">Rectangle</button>
+              <button type="button" class="tool" data-tool="fill" aria-pressed="false" title="Fill a connected area (F)">Fill</button>
+            </div>
+            <div class="field inline">
+              <label for="brush">Brush</label>
+              <select id="brush"><option value="1">1×1</option><option value="2">2×2</option><option value="3">3×3</option></select>
+            </div>
+            <label class="check"><input type="checkbox" id="show-walk"> Walkability heat map</label>
+            <button type="button" class="btn-ghost" id="undo">Undo</button>
+            <button type="button" class="btn-ghost" id="redo">Redo</button>
+          </div>
+
+          <div class="canvas-wrap" id="canvas-wrap">
+            <canvas id="map" tabindex="0" aria-label="City parcel map. Paint land uses by dragging."></canvas>
+          </div>
+          <p class="status" id="status" role="status" aria-live="polite">Pick a land use, then drag across the grid to paint.</p>
+        </section>
+
+        <details class="panel assump" id="assump" open>
+          <summary><span class="section-title">Assumptions</span> <span class="example-flag">Editable examples</span></summary>
+          <p class="hint">Change any number and every total updates. These are placeholders, not data. Use your own city's figures.</p>
+          <div class="grid-3 sizes">
+            <div class="field"><label for="cols">Columns</label><div class="field-control"><input id="cols" type="number" inputmode="numeric" min="4" max="60" step="1"></div></div>
+            <div class="field"><label for="rows">Rows</label><div class="field-control"><input id="rows" type="number" inputmode="numeric" min="4" max="60" step="1"></div></div>
+            <div class="field"><label for="cellFeet">Parcel size</label><div class="field-control"><input id="cellFeet" type="number" inputmode="numeric" min="20" step="10"><span class="suffix">ft</span></div></div>
+          </div>
+          <div class="density-grid" id="density"></div>
+          <div class="grid-2 sizes">
+            <div class="field"><label for="walkFull">Full walk score within</label><div class="field-control"><input id="walkFull" type="number" inputmode="numeric" min="0" step="50"><span class="suffix">ft</span></div></div>
+            <div class="field"><label for="walkZero">Zero walk score beyond</label><div class="field-control"><input id="walkZero" type="number" inputmode="numeric" min="1" step="50"><span class="suffix">ft</span></div></div>
+          </div>
+          <p class="hint" id="acre-hint"></p>
+        </details>
+
+        <section class="assumptions" aria-labelledby="how-title">
+          <h2 id="how-title">How the numbers work</h2>
+          <ul>
+            <li>Each square is one parcel of the size you set. Roads are parcels too, so road share is the percent of parcels that are road.</li>
+            <li>Residential: acres × units per acre × people per unit. Jobs: acres × jobs per acre. Parks and roads add none.</li>
+            <li>Walkability: for each residential parcel, straight-line (grid) distance to the nearest commercial parcel and nearest park. Score is 100 inside the "full" distance and falls in a straight line to 0 at the "zero" distance. Shops count 60% and parks 40%. The city score is weighted by population.</li>
+            <li>This is a simple heuristic. It does not follow streets or measure real walking routes. It is not the commercial Walk Score.</li>
+          </ul>
+        </section>
+      </div>
+
+      <aside class="panel results" aria-labelledby="results-title">
+        <div class="panel-head"><h2 id="results-title">City stats</h2></div>
+        <div class="hero">
+          <div class="hero-value" id="hero-pop">0</div>
+          <div class="hero-label"><strong>Est. residents</strong><span id="hero-jobs">0 jobs</span></div>
+        </div>
+
+        <div class="walk-card">
+          <div class="walk-score" id="walk-score">n/a</div>
+          <div class="walk-text"><strong id="walk-label">Walkability</strong><span id="walk-detail">Paint some homes and a shop or park.</span></div>
+        </div>
+
+        <h3 class="mini-title">Land-use mix</h3>
+        <div class="mixbar" id="mixbar" role="img" aria-label="Land-use mix"></div>
+        <ul class="mixlist" id="mixlist"></ul>
+
+        <ul class="stats" id="stats"></ul>
+
+        <div class="actions">
+          <button type="button" class="btn" id="export-png">Export PNG</button>
+          <button type="button" class="btn" id="export-csv">Export stats CSV</button>
+          <button type="button" class="btn-ghost" id="export-json">Save JSON</button>
+          <button type="button" class="btn-ghost" id="import-json">Load JSON</button>
+          <button type="button" class="btn-ghost" id="sample">Load sample</button>
+          <button type="button" class="btn-ghost" id="clear">Clear map</button>
+        </div>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
+        <p class="hint">Your map saves automatically in this browser (localStorage). Nothing is uploaded.</p>
+      </aside>
+    </div>
+
+    <p class="fine">Built by Andrei Sava. <a href="https://thaeta.us">thaeta.us</a></p>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
