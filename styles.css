@@ -79,6 +79,14 @@ a:hover { color: var(--accent-deep); }
   letter-spacing: -0.03em;
   line-height: 1.1;
 }
+.tagline {
+  margin: 8px 0 0;
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
 .lede { margin: 6px 0 0; color: var(--ink-soft); font-size: 1.02rem; max-width: 42rem; }
 
 .layout { display: grid; gap: 20px; }
@@ -227,6 +235,8 @@ a:hover { color: var(--accent-deep); }
 .results .actions .btn:hover { background: #fff; }
 .results .actions .btn-ghost { background: transparent; border: 1px solid var(--results-line); color: var(--results-ink); }
 .results .actions .btn-ghost:hover { background: #26221e; }
+.results .actions .btn-soft { background: var(--accent-soft); color: var(--accent-deep); border: 0; }
+.results .actions .btn-soft:hover { background: #ebd2c2; }
 .results .hint { color: var(--results-muted); }
 
 .assumptions { margin-top: 20px; color: var(--ink-soft); font-size: 0.95rem; }
@@ -260,8 +270,17 @@ a:hover { color: var(--accent-deep); }
 .field.inline { flex-direction: row; align-items: center; gap: 6px; }
 .field.inline select { width: auto; height: 40px; padding-right: 10px; }
 .canvas-wrap { border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: var(--paper-deep); line-height: 0; }
-#map { display: block; width: 100%; touch-action: none; cursor: crosshair; outline: none; }
-#map:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+#map, #view3d { display: block; width: 100%; touch-action: none; outline: none; }
+#map { cursor: crosshair; }
+#view3d { cursor: grab; background: #d1dbe4; }
+#view3d:active { cursor: grabbing; }
+.canvas-wrap.is-3d #map { display: none; }
+.canvas-wrap:not(.is-3d) #view3d { display: none; }
+#map:focus-visible, #view3d:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.view-toggle { min-width: 160px; }
+.panel.is-3d #tools,
+.panel.is-3d .field.inline,
+.panel.is-3d .check { opacity: 0.4; pointer-events: none; }
 
 .assump > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .assump > summary::-webkit-details-marker { display: none; }

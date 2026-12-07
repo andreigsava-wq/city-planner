@@ -3,6 +3,7 @@ import {
   fillRect, floodFill, formatNumber, getCell, paintLine, parseCity, resizeCity, sampleCity, serializeCity,
   statsToCsv, walkLabel, parseBuildingType, applyBuildingType,
 } from "./city.js";
+import { createView3D } from "./view3d.js";
 
 const STORAGE_KEY = "city-planner:v1";
 const $ = (sel) => document.querySelector(sel);
@@ -25,6 +26,10 @@ let cssW = 600;
 let cssH = 400;
 let saveTimer = 0;
 let stats = cityStats(city);
+let mode3d = false;
+const canvas3d = $("#view3d");
+const view3d = createView3D(canvas3d);
+const mapPanel = canvas.closest(".panel");
 
 // ---------- storage / history ----------
 function loadSaved() {
@@ -86,7 +91,38 @@ function layout() {
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
   canvas.style.height = `${cssH}px`;
-  draw();
+  canvas3d.style.height = `${cssH}px`;
+  if (mode3d) view3d.resize();
+  else draw();
+}
+
+const VIEW3D_STATUS = "Basic 3D preview. Drag to orbit, scroll or pinch to zoom, shift-drag or two fingers to pan. Double-click to reset. Switch back to Map to paint.";
+
+function setView(next) {
+  const want3d = next === "3d";
+  if (want3d && !view3d.ok()) {
+    setStatus("3D view needs WebGL in this browser. Staying on the map.");
+    return;
+  }
+  mode3d = want3d;
+  wrap.classList.toggle("is-3d", mode3d);
+  if (mapPanel) mapPanel.classList.toggle("is-3d", mode3d);
+  $("#view-2d").setAttribute("aria-pressed", String(!mode3d));
+  $("#view-3d").setAttribute("aria-pressed", String(mode3d));
+  if (mode3d) {
+    drag = null;
+    hoverCell = null;
+    view3d.setCity(city);
+    view3d.resize();
+    view3d.start();
+    setStatus(VIEW3D_STATUS);
+    $("#cursor-readout").textContent = "3D preview";
+  } else {
+    view3d.stop();
+    setStatus("Pick a land use, then drag across the grid to paint.");
+    $("#cursor-readout").textContent = "";
+    draw();
+  }
 }
 
 function scoreColor(score) {
@@ -223,6 +259,7 @@ function cellAt(e) {
 }
 
 canvas.addEventListener("pointerdown", (e) => {
+  if (mode3d) return;
   if (e.button !== undefined && e.button > 0) return;
   canvas.setPointerCapture(e.pointerId);
   canvas.focus({ preventScroll: true });
@@ -248,6 +285,7 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 
 canvas.addEventListener("pointermove", (e) => {
+  if (mode3d) return;
   const p = cellAt(e);
   hoverCell = p;
   const use = USE_BY_CODE[getCell(city, p.x, p.y)];
@@ -309,7 +347,8 @@ function changed() {
   renderDerived();
   updateUndo();
   save();
-  draw();
+  if (mode3d) view3d.setCity(city);
+  else draw();
 }
 
 // ---------- palette / tools ----------
@@ -358,8 +397,10 @@ $("#brush").addEventListener("change", (e) => {
 });
 $("#show-walk").addEventListener("change", (e) => {
   showWalk = e.target.checked;
-  draw();
+  if (!mode3d) draw();
 });
+$("#view-2d").addEventListener("click", () => setView("2d"));
+$("#view-3d").addEventListener("click", () => setView("3d"));
 $("#undo").addEventListener("click", undo);
 $("#redo").addEventListener("click", redo);
 window.addEventListener("keydown", (e) => {
@@ -570,7 +611,8 @@ $("#sample").addEventListener("click", () => loadCity(sampleCity(), "Sample city
 $("#clear").addEventListener("click", () => {
   const fresh = emptyCity(city.cols, city.rows);
   fresh.assumptions = JSON.parse(JSON.stringify(city.assumptions));
-  loadCity(fresh, "Map cleared. Your assumptions were kept. Undo brings the map back.");
+  if (mode3d) setView("2d");
+  loadCity(fresh, "Empty grid. Paint blocks, buildings and streets, then open 3D view to see them. Undo brings your last map back.");
 });
 
 function download(name, blob) {

@@ -1,5 +1,7 @@
 # City Planner
 
+Build your city from scratch.
+
 Lay out a development site on a grid of parcels: zones, streets, parks and buildings. Live numbers in real planning units: **dwelling units, DU per acre (gross and net), floor area and FAR, jobs, park acres per 1,000 residents, street right-of-way share and street length**, plus a simple walkability score. Export a **site summary** for the Infrastructure Estimator.
 
 I look at buildings all day as a drywall estimator. This is the site and neighborhood scale of a small urban development toolkit.
@@ -9,6 +11,8 @@ I look at buildings all day as a drywall estimator. This is the site and neighbo
 ![The planner in a browser: a 24 by 16 parcel site in color, with planning stats on the right.](screenshot.png)
 
 <img src="screenshot-phone.png" alt="The same planner on a phone." width="280">
+
+![A basic 3D preview of the same plan, with buildings and streets extruded.](screenshot-3d.png)
 
 ## Part of a three-app urban development toolkit
 
@@ -28,14 +32,16 @@ Each app links to the other two in its header. The files are plain JSON with a `
 - Each zone's assumptions are editable, with rule-of-thumb readouts (people per acre, floor sq ft per DU, jobs per acre). Out-of-range entries are flagged and not used.
 - **Import from Home Design Planner** and **Export for Infrastructure Estimator** (see [SCHEMA.md](SCHEMA.md)).
 - Saves in your browser. Save / load map JSON, export PNG, export stats CSV.
+- **3D view:** a basic preview that extrudes parcels, buildings and streets. Orbit, zoom and pan on desktop and touch.
 
 ## How to use it
 
-1. Pick a land use and drag across the grid, or press **Load sample**.
+1. Press **Start from scratch** for an empty grid, or **Load sample** to try a finished layout. Pick a land use and drag across the grid.
 2. Paint streets as connected lines of street squares.
 3. Optional: **Import from Home Design Planner**, then paint parcels with the green **Building** use.
 4. Change the assumptions to match the place you are thinking about.
 5. **Export for Infrastructure Estimator**, then in the estimator press **Import from City Planner**.
+6. Optional: switch to **3D view** to walk around a basic extrusion of the plan. Switch back to **Map** to keep painting.
 
 Keyboard: `0` to `9` choose a land use, `B` brush, `R` rectangle, `F` fill, `Ctrl+Z` undo.
 
@@ -66,12 +72,17 @@ How it is calculated:
 - Park acres per 1,000 residents = park acres × 1,000 ÷ residents.
 - Walkability: for each home parcel, the grid distance to the nearest shop (commercial or mixed use) and the nearest park. Each scores 100 inside the "full" distance and falls in a straight line to 0 at the "zero" distance. Shops 60%, parks 40%, weighted by residents.
 
+## 3D view
+
+A basic 3D preview of the plan you painted. Switch on **3D view** to extrude parcels, buildings and streets, then orbit, zoom and pan (drag to orbit, scroll or pinch to zoom, shift-drag or two fingers to pan; double-click or double-tap to reset). Heights are a simple estimate from each zone's FAR, assuming typical lot coverage, or from an imported building type's floors (12 ft per floor). Streets use the right-of-way width you set. It is a sketch, not a massing study or a photo-real render. Switch back to **Map** to keep painting.
+
 ## Limitations
 
 - A schematic grid, not a survey or a parcel map. One parcel square holds one use.
 - Street length and right-of-way are approximations from the grid pattern. No traffic, transit, grades or curves.
 - Walkability uses straight grid distances between parcel centres, not the street network. It is not the commercial Walk Score.
 - One imported building type at a time. Building counts can be fractional (a density estimate, not a lot layout).
+- The 3D view is a schematic extrusion, not a massing study, sun study or photoreal render.
 - Not a zoning proposal, a forecast, or a fiscal or traffic study.
 - localStorage is per browser and per device. Save JSON if you want a backup.
 
@@ -89,6 +100,7 @@ Open http://localhost:8000. Run the logic tests with `npm test` (or `node test-c
 
 - `city.js`: the pure logic (land uses, zone yields, street network, stats, walkability, building-type import, site-summary export, save/load validation, CSV).
 - `app.js`: the canvas, input and UI.
+- `view3d.js`: the basic WebGL 3D preview (no extra libraries).
 - `test-city.mjs`: tests for `city.js`, including the import / export round trip.
 - `SCHEMA.md`: the shared file formats.
 
