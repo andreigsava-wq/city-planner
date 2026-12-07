@@ -1,7 +1,8 @@
 import {
-  USES, USE_BY_CODE, USE_BY_ID, MAX_SIZE, MIN_SIZE, ZONE_FIELDS, cellAcres, citySummary, cityStats, emptyCity,
+  USES, USE_BY_ID, MAX_SIZE, MIN_SIZE, ZONE_FIELDS, cellAcres, citySummary, cityStats, emptyCity,
   fillRect, floodFill, formatNumber, getCell, paintLine, parseCity, resizeCity, sampleCity, serializeCity,
-  statsToCsv, walkLabel, parseBuildingType, applyBuildingType,
+  statsToCsv, walkLabel, parseBuildingType, applyBuildingType, addCatalogEntry, usesFor, useByCode, useById,
+  BUILDING_LIBRARY_KEY,
 } from "./city.js";
 import { createView3D } from "./view3d.js";
 
@@ -13,6 +14,7 @@ const wrap = $("#canvas-wrap");
 const statusEl = $("#status");
 
 let city = loadSaved() || sampleCity();
+syncLibrary(city);
 let code = "L";
 let tool = "paint";
 let brush = 1;
@@ -59,6 +61,7 @@ function pushUndo(before = snapshot()) {
 }
 function restore(json) {
   city = parseCity(json);
+  buildPalette();
   changed();
   syncInputs();
   layout();
@@ -143,7 +146,8 @@ function renderMap(c, size, { interactive }) {
   c.clearRect(0, 0, w, h);
   for (let y = 0; y < city.rows; y += 1) {
     for (let x = 0; x < city.cols; x += 1) {
-      const use = USE_BY_CODE[city.cells[y * city.cols + x]];
+      const use = useByCode(city, city.cells[y * city.cols + x]);
+      if (!use) continue;
       c.fillStyle = use.color;
       c.fillRect(x * size, y * size, Math.ceil(size), Math.ceil(size));
     }
@@ -201,8 +205,8 @@ function renderMap(c, size, { interactive }) {
     c.textBaseline = "middle";
     for (let y = 0; y < city.rows; y += 1) {
       for (let x = 0; x < city.cols; x += 1) {
-        const use = USE_BY_CODE[city.cells[y * city.cols + x]];
-        if (!use.short) continue;
+        const use = useByCode(city, city.cells[y * city.cols + x]);
+        if (!use || !use.short) continue;
         c.fillStyle = use.id === "res_low" ? "rgba(26,23,20,0.55)" : "rgba(255,255,255,0.88)";
         c.fillText(use.short, (x + 0.5) * size, (y + 0.5) * size);
       }
@@ -235,7 +239,7 @@ function renderMap(c, size, { interactive }) {
     const x1 = Math.max(drag.start.x, drag.last.x);
     const y0 = Math.min(drag.start.y, drag.last.y);
     const y1 = Math.max(drag.start.y, drag.last.y);
-    c.fillStyle = hexToRgba(USE_BY_CODE[code].color, 0.7);
+    c.fillStyle = hexToRgba((useByCode(city, code) || { color: '#888' }).color, 0.7);
     c.fillRect(x0 * size, y0 * size, (x1 - x0 + 1) * size, (y1 - y0 + 1) * size);
     c.strokeRect(x0 * size + 1, y0 * size + 1, (x1 - x0 + 1) * size - 2, (y1 - y0 + 1) * size - 2);
   } else if (hoverCell && !drag) {
@@ -270,7 +274,7 @@ canvas.addEventListener("pointerdown", (e) => {
     if (n) {
       pushUndo(before);
       changed();
-      setStatus(`Filled ${n} parcel${n === 1 ? "" : "s"} with ${USE_BY_CODE[code].label}.`);
+      setStatus(`Filled ${n} parcel${n === 1 ? "" : "s"} with ${useLabel(useByCode(city, code))}.`);
     }
     return;
   }
@@ -288,8 +292,8 @@ canvas.addEventListener("pointermove", (e) => {
   if (mode3d) return;
   const p = cellAt(e);
   hoverCell = p;
-  const use = USE_BY_CODE[getCell(city, p.x, p.y)];
-  $("#cursor-readout").textContent = `Parcel ${p.x + 1}, ${p.y + 1} · ${use.label}`;
+  const use = useByCode(city, getCell(city, p.x, p.y));
+  $("#cursor-readout").textContent = `Parcel ${p.x + 1}, ${p.y + 1} · ${use ? useLabel(use) : "Unknown"}`;
   if (drag) {
     if (drag.type === "paint") {
       if (paintLine(city, drag.last.x, drag.last.y, p.x, p.y, brush, code)) drag.dirty = true;
@@ -313,7 +317,7 @@ function endDrag(cancelled) {
     const n = fillRect(city, d.start.x, d.start.y, d.last.x, d.last.y, code);
     if (n) {
       pushUndo(before);
-      setStatus(`Filled ${n} parcel${n === 1 ? "" : "s"} with ${USE_BY_CODE[code].label}.`);
+      setStatus(`Filled ${n} parcel${n === 1 ? "" : "s"} with ${useLabel(useByCode(city, code))}.`);
     }
   } else if (d.type === "paint" && d.dirty) {
     pushUndo(d.before);
@@ -352,36 +356,102 @@ function changed() {
 }
 
 // ---------- palette / tools ----------
-/** The building-type zone is named after the imported building. */
+function useColor(id) {
+  const u = useById(city, id) || USE_BY_ID[id];
+  return u ? u.color : "#888888";
+}
 function useLabel(u) {
-  if (u.id !== "building") return u.label;
-  return `Building: ${city.assumptions.zones.building.name}`;
+  if (!u) return "Unknown";
+  const z = city.assumptions.zones[u.id];
+  if (u.building && z && z.name) return z.name;
+  return u.label;
 }
 function escapeHtml(t) {
   return String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
-function refreshBuildingLabels() {
-  for (const el of document.querySelectorAll('[data-use="building"].use-label')) el.textContent = useLabel(USE_BY_ID.building);
+function landUses() {
+  return usesFor(city).filter((u) => !u.building);
 }
-function buildPalette() {
-  const el = $("#palette");
+function buildingUses() {
+  return usesFor(city).filter((u) => u.building);
+}
+function refreshBuildingLabels() {
+  for (const u of buildingUses()) {
+    for (const el of document.querySelectorAll(`[data-use="${u.id}"].use-label`)) el.textContent = useLabel(u);
+  }
+}
+function fillPalette(el, list, withKeys) {
+  if (!el) return;
   el.innerHTML = "";
-  USES.forEach((u, i) => {
+  list.forEach((u, i) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "swatch-btn";
     b.setAttribute("role", "radio");
     b.dataset.code = u.code;
-    b.innerHTML = `<span class="swatch" style="background:${u.color}"></span><span class="use-label" data-use="${u.id}">${escapeHtml(useLabel(u))}</span>${i <= 9 ? `<kbd>${i}</kbd>` : ""}`;
+    const key = withKeys && i <= 9 ? `<kbd>${i}</kbd>` : "";
+    b.innerHTML = `<span class="swatch" style="background:${u.color}"></span><span class="use-label" data-use="${u.id}">${escapeHtml(useLabel(u))}</span>${key}`;
     b.addEventListener("click", () => setCode(u.code));
     el.appendChild(b);
   });
-  setCode(code);
+}
+function buildPalette() {
+  fillPalette($("#palette"), landUses(), true);
+  fillPalette($("#building-palette"), buildingUses(), false);
+  setCode(useByCode(city, code) ? code : "L");
 }
 function setCode(next) {
+  const u = useByCode(city, next);
+  if (!u) return;
   code = next;
   for (const b of document.querySelectorAll(".swatch-btn")) b.setAttribute("aria-checked", String(b.dataset.code === next));
-  setStatus(`Painting with ${useLabel(USE_BY_CODE[next])}.`);
+  setStatus(`Painting with ${useLabel(u)}.`);
+}
+function persistToLibrary(bt) {
+  let list = [];
+  try {
+    list = JSON.parse(localStorage.getItem(BUILDING_LIBRARY_KEY) || "[]");
+  } catch {
+    list = [];
+  }
+  if (!Array.isArray(list)) list = [];
+  const entry = {
+    schema: "urban-dev/building-type",
+    version: 1,
+    source: "home-design-planner",
+    name: bt.name,
+    footprintSqFt: bt.footprintSqFt,
+    floors: bt.floors,
+    units: bt.unitsPerBuilding,
+    estimatedCost: bt.costPerBuilding || 0,
+  };
+  const i = list.findIndex((x) => x && x.name === entry.name);
+  if (i >= 0) list[i] = entry;
+  else {
+    if (list.length >= 20) list.shift();
+    list.push(entry);
+  }
+  try {
+    localStorage.setItem(BUILDING_LIBRARY_KEY, JSON.stringify(list));
+  } catch {
+    /* quota */
+  }
+}
+function syncLibrary(target) {
+  let list = [];
+  try {
+    list = JSON.parse(localStorage.getItem(BUILDING_LIBRARY_KEY) || "[]");
+  } catch {
+    list = [];
+  }
+  if (!Array.isArray(list)) return;
+  for (const raw of list) {
+    try {
+      addCatalogEntry(target, parseBuildingType(raw));
+    } catch {
+      /* skip a bad library entry */
+    }
+  }
 }
 $("#tools").addEventListener("click", (e) => {
   const b = e.target.closest(".tool");
@@ -413,7 +483,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (/^[0-9]$/.test(e.key) && USES[Number(e.key)]) setCode(USES[Number(e.key)].code);
+  if (/^[0-9]$/.test(e.key) && landUses()[Number(e.key)]) setCode(landUses()[Number(e.key)].code);
   else if (e.key === "b") setTool("paint");
   else if (e.key === "r") setTool("rect");
   else if (e.key === "f") setTool("fill");
@@ -438,11 +508,11 @@ function renderStats() {
 
   const shown = s.mix.filter((m) => m.acres > 0);
   $("#mixbar").innerHTML = shown
-    .map((m) => `<span title="${m.label}: ${m.percent.toFixed(1)}%" style="width:${m.percent}%;background:${USE_BY_ID[m.id].color}"></span>`)
+    .map((m) => `<span title="${m.label}: ${m.percent.toFixed(1)}%" style="width:${m.percent}%;background:${useColor(m.id)}"></span>`)
     .join("");
   $("#mixbar").setAttribute("aria-label", "Land-use mix by acres: " + shown.map((m) => `${m.label} ${m.percent.toFixed(0)}%`).join(", "));
   $("#mixlist").innerHTML = shown
-    .map((m) => `<li><span class="dot" style="background:${USE_BY_ID[m.id].color}"></span>${m.label}<span class="pct">${m.percent.toFixed(1)}%</span></li>`)
+    .map((m) => `<li><span class="dot" style="background:${useColor(m.id)}"></span>${m.label}<span class="pct">${m.percent.toFixed(1)}%</span></li>`)
     .join("");
 
   const na = (v, d = 1, unit = "") => (v === null ? "n/a" : `${formatNumber(v, d)}${unit}`);
@@ -491,8 +561,13 @@ const FIELD_LABELS = {
 function buildDensity() {
   const el = $("#density");
   el.innerHTML = "";
-  for (const [id, fields] of Object.entries(ZONE_FIELDS)) {
-    const use = USE_BY_ID[id];
+  const fieldsById = { ...ZONE_FIELDS };
+  for (const u of buildingUses()) {
+    if (!fieldsById[u.id]) fieldsById[u.id] = ZONE_FIELDS.building;
+  }
+  for (const [id, fields] of Object.entries(fieldsById)) {
+    const use = useById(city, id) || USE_BY_ID[id];
+    if (!use) continue;
     const row = document.createElement("div");
     row.className = "density-row";
     row.innerHTML =
@@ -509,7 +584,8 @@ function buildDensity() {
   el.addEventListener("input", (e) => {
     const input = e.target.closest("input[data-use]");
     if (!input) return;
-    const [lo, hi] = ZONE_FIELDS[input.dataset.use][input.dataset.key];
+    const fields = ZONE_FIELDS[input.dataset.use] || ZONE_FIELDS.building;
+    const [lo, hi] = fields[input.dataset.key];
     const n = Number(input.value);
     const valid = input.value !== "" && Number.isFinite(n) && n >= lo && n <= hi;
     input.classList.toggle("invalid", !valid);
@@ -525,9 +601,9 @@ function renderDerived() {
   for (const [id, z] of Object.entries(a.zones)) {
     const el = document.getElementById(`derived-${id}`);
     if (!el) continue;
-    if (id === "building") {
+    if (z.footprintSqFt) {
       const perAcre = z.footprintSqFt > 0 ? (43560 * z.coveragePct) / 100 / z.footprintSqFt : 0;
-      el.textContent = `${formatNumber(perAcre, 1)} buildings/ac · ${formatNumber(perAcre * z.unitsPerBuilding, 1)} DU/ac · FAR ${formatNumber((perAcre * z.footprintSqFt * z.floors) / 43560, 2)}` + (z.source === "home-design-planner" ? " · imported from Home Design Planner" : " · EXAMPLE building");
+      el.textContent = `${formatNumber(perAcre, 1)} buildings/ac · ${formatNumber(perAcre * z.unitsPerBuilding, 1)} DU/ac · FAR ${formatNumber((perAcre * z.footprintSqFt * z.floors) / 43560, 2)}` + (z.source === "home-design-planner" ? " · from Home Design Planner" : " · EXAMPLE building");
       continue;
     }
     const gfaPerAcre = 43560 * z.far;
@@ -602,7 +678,10 @@ for (const id of ["#cols", "#rows"]) {
 function loadCity(next, message) {
   pushUndo();
   city = next;
+  if (!city.catalog) city.catalog = [];
+  syncLibrary(city);
   syncInputs();
+  buildPalette();
   layout();
   changed();
   setStatus(message);
@@ -611,6 +690,7 @@ $("#sample").addEventListener("click", () => loadCity(sampleCity(), "Sample city
 $("#clear").addEventListener("click", () => {
   const fresh = emptyCity(city.cols, city.rows);
   fresh.assumptions = JSON.parse(JSON.stringify(city.assumptions));
+  fresh.catalog = JSON.parse(JSON.stringify(city.catalog || []));
   if (mode3d) setView("2d");
   loadCity(fresh, "Empty grid. Paint blocks, buildings and streets, then open 3D view to see them. Undo brings your last map back.");
 });
@@ -647,10 +727,13 @@ $("#building-file").addEventListener("change", async (e) => {
     const bt = parseBuildingType(await file.text());
     pushUndo();
     applyBuildingType(city, bt);
+    persistToLibrary(bt);
     syncInputs();
+    buildPalette();
     changed();
-    setCode("B");
-    setStatus(`Imported "${bt.name}" (${formatNumber(bt.footprintSqFt)} sq ft footprint, ${bt.floors} floor${bt.floors === 1 ? "" : "s"}, ${bt.unitsPerBuilding} DU). Paint parcels with it. Undo reverses the import.`);
+    const entry = (city.catalog || []).find((c) => c.label === bt.name);
+    setCode(entry ? entry.code : "B");
+    setStatus(`Imported "${bt.name}" (${formatNumber(bt.footprintSqFt)} sq ft footprint, ${bt.floors} floor${bt.floors === 1 ? "" : "s"}, ${bt.unitsPerBuilding} DU). It is in the Buildings palette. Undo reverses the import.`);
   } catch (err) {
     setStatus(`Could not import: ${err.message}`);
   }
@@ -694,7 +777,7 @@ $("#export-png").addEventListener("click", () => {
   c.font = '600 13px "Source Sans 3", system-ui, sans-serif';
   for (const m of s.mix) {
     if (!m.cells) continue;
-    c.fillStyle = USE_BY_ID[m.id].color;
+    c.fillStyle = useColor(m.id);
     c.fillRect(lx, mapH + 48, 12, 12);
     c.fillStyle = "#f6f1e8";
     const text = `${m.label} ${m.percent.toFixed(0)}%`;

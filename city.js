@@ -26,11 +26,38 @@ export const USES = [
   { id: "industrial", code: "I", label: "Industrial", short: "I", color: "#8a8f98", kind: "jobs" },
   { id: "park", code: "P", label: "Park / open space", short: "P", color: "#7fae6b", kind: "park" },
   { id: "civic", code: "V", label: "Civic / institutional", short: "V", color: "#6f8fc4", kind: "jobs" },
-  { id: "building", code: "B", label: "Building type", short: "BT", color: "#4f8a72", kind: "residential" },
+  { id: "house", code: "S", label: "Single-family house", short: "SF", color: "#e8c47a", kind: "residential", building: true, roof: "pitch" },
+  { id: "duplex", code: "D", label: "Duplex / townhome", short: "TH", color: "#d4924a", kind: "residential", building: true, roof: "pitch" },
+  { id: "apartment", code: "A", label: "Apartment building", short: "APT", color: "#b5523a", kind: "residential", building: true, roof: "flat" },
+  { id: "mixbuild", code: "U", label: "Mixed-use building", short: "MXB", color: "#8a4a6e", kind: "mixed", building: true, roof: "flat" },
+  { id: "building", code: "B", label: "Building type", short: "BT", color: "#4f8a72", kind: "residential", building: true, roof: "flat" },
   { id: "road", code: "R", label: "Street right-of-way", short: "", color: "#4a4640", kind: "road" },
 ];
 export const USE_BY_ID = Object.fromEntries(USES.map((u) => [u.id, u]));
 export const USE_BY_CODE = Object.fromEntries(USES.map((u) => [u.code, u]));
+export const BUILDING_LIBRARY_KEY = "thaeta.urban-dev.building-types";
+export const IMPORT_CODES = "23456789".split("");
+const IMPORT_COLORS = ["#3d7a6a", "#5a7d4e", "#6b5c8a", "#7a5a3a", "#2f6f7a", "#7a3f55", "#4a6b8a", "#6a7a38"];
+
+export function isBuildingUse(u) {
+  if (!u) return false;
+  return !!(u.building || (u.id && (u.footprintSqFt || (u.id === "building"))));
+}
+
+/** Land uses plus any buildings imported into this city. */
+export function usesFor(city) {
+  return USES.concat(Array.isArray(city && city.catalog) ? city.catalog : []);
+}
+export function useByCode(city, code) {
+  if (USE_BY_CODE[code]) return USE_BY_CODE[code];
+  const cat = city && Array.isArray(city.catalog) ? city.catalog : [];
+  return cat.find((u) => u.code === code) || null;
+}
+export function useById(city, id) {
+  if (USE_BY_ID[id]) return USE_BY_ID[id];
+  const cat = city && Array.isArray(city.catalog) ? city.catalog : [];
+  return cat.find((u) => u.id === id) || null;
+}
 export const NONE = ".";
 export const HOME_KINDS = new Set(["residential", "mixed"]);
 export const SHOP_CODES = ["C", "X"]; // commercial and mixed use count as places to shop
@@ -47,7 +74,11 @@ export const ZONE_FIELDS = {
   commercial: { far: [0, 30], sqftPerJob: [1, 100000] },
   industrial: { far: [0, 30], sqftPerJob: [1, 100000] },
   civic: { far: [0, 30], sqftPerJob: [1, 100000] },
-  // a building type, usually imported from the Home Design Planner (urban-dev/building-type)
+  // Placeable buildings (EXAMPLE footprints and floors). "building" is the generic / first imported type.
+  house: { footprintSqFt: [1, 1000000], floors: [1, 200], unitsPerBuilding: [0, 5000], coveragePct: [0, 100], personsPerUnit: [0, 20], costPerBuilding: [0, 1e10] },
+  duplex: { footprintSqFt: [1, 1000000], floors: [1, 200], unitsPerBuilding: [0, 5000], coveragePct: [0, 100], personsPerUnit: [0, 20], costPerBuilding: [0, 1e10] },
+  apartment: { footprintSqFt: [1, 1000000], floors: [1, 200], unitsPerBuilding: [0, 5000], coveragePct: [0, 100], personsPerUnit: [0, 20], costPerBuilding: [0, 1e10] },
+  mixbuild: { footprintSqFt: [1, 1000000], floors: [1, 200], unitsPerBuilding: [0, 5000], coveragePct: [0, 100], personsPerUnit: [0, 20], costPerBuilding: [0, 1e10], nonResSharePct: [0, 100], sqftPerJob: [1, 100000] },
   building: { footprintSqFt: [1, 1000000], floors: [1, 200], unitsPerBuilding: [0, 5000], coveragePct: [0, 100], personsPerUnit: [0, 20], costPerBuilding: [0, 1e10] },
 };
 
@@ -64,7 +95,11 @@ export function defaultAssumptions() {
       commercial: { far: 0.5, sqftPerJob: 400 },
       industrial: { far: 0.4, sqftPerJob: 1000 },
       civic: { far: 0.5, sqftPerJob: 600 },
-      // EXAMPLE building type until you import one; lot coverage = building footprint share of each parcel
+      // EXAMPLE building types you can place on parcels. Figures are starting points to edit, not market data.
+      house: { name: "Single-family house", footprintSqFt: 1600, floors: 2, unitsPerBuilding: 1, coveragePct: 25, personsPerUnit: 2.7, costPerBuilding: 400000 },
+      duplex: { name: "Duplex / townhome", footprintSqFt: 1400, floors: 2, unitsPerBuilding: 2, coveragePct: 35, personsPerUnit: 2.4, costPerBuilding: 550000 },
+      apartment: { name: "Apartment building", footprintSqFt: 8000, floors: 6, unitsPerBuilding: 24, coveragePct: 50, personsPerUnit: 1.9, costPerBuilding: 4800000 },
+      mixbuild: { name: "Mixed-use building", footprintSqFt: 6000, floors: 5, unitsPerBuilding: 16, coveragePct: 55, personsPerUnit: 1.8, costPerBuilding: 4200000, nonResSharePct: 20, sqftPerJob: 350 },
       building: { name: "Example fourplex", footprintSqFt: 3000, floors: 2, unitsPerBuilding: 4, coveragePct: 35, personsPerUnit: 2.2, costPerBuilding: 1200000 },
     },
     walk: {
@@ -80,7 +115,7 @@ export const WALK_WEIGHTS = { shops: 0.6, park: 0.4 };
 export function emptyCity(cols = DEFAULT_COLS, rows = DEFAULT_ROWS) {
   const c = clampInt(cols, MIN_SIZE, MAX_SIZE, DEFAULT_COLS);
   const r = clampInt(rows, MIN_SIZE, MAX_SIZE, DEFAULT_ROWS);
-  return { version: 2, cols: c, rows: r, cells: new Array(c * r).fill(NONE), assumptions: defaultAssumptions() };
+  return { version: 3, cols: c, rows: r, cells: new Array(c * r).fill(NONE), assumptions: defaultAssumptions(), catalog: [] };
 }
 
 function clampInt(v, lo, hi, fallback) {
@@ -100,7 +135,7 @@ export function getCell(city, x, y) {
   return inBounds(city, x, y) ? city.cells[idx(city, x, y)] : null;
 }
 export function setCell(city, x, y, code) {
-  if (!inBounds(city, x, y) || !USE_BY_CODE[code]) return false;
+  if (!inBounds(city, x, y) || !useByCode(city, code)) return false;
   const i = idx(city, x, y);
   if (city.cells[i] === code) return false;
   city.cells[i] = code;
@@ -161,8 +196,12 @@ export function cellAcres(assumptions) {
 }
 
 export function countUses(city) {
-  const counts = Object.fromEntries(USES.map((u) => [u.id, 0]));
-  for (const code of city.cells) counts[USE_BY_CODE[code].id] += 1;
+  const list = usesFor(city);
+  const counts = Object.fromEntries(list.map((u) => [u.id, 0]));
+  for (const code of city.cells) {
+    const u = useByCode(city, code);
+    if (u) counts[u.id] += 1;
+  }
   return counts;
 }
 
@@ -176,14 +215,19 @@ export function zoneYield(useId, acres, assumptions) {
   const z = assumptions.zones[useId];
   const out = { units: 0, population: 0, jobs: 0, gfa: 0, nonResGfa: 0 };
   if (!z || !(acres > 0)) return out;
-  if (useId === "building") {
+  if (z.footprintSqFt) {
     // buildings per acre = (43,560 x lot coverage) / footprint; then units, people, floor area and cost per building
-    const buildings = (acres * SQFT_PER_ACRE * (z.coveragePct / 100)) / z.footprintSqFt;
+    const buildings = (acres * SQFT_PER_ACRE * ((z.coveragePct || 0) / 100)) / z.footprintSqFt;
     out.buildings = buildings;
-    out.units = buildings * z.unitsPerBuilding;
-    out.population = out.units * z.personsPerUnit;
-    out.gfa = buildings * z.footprintSqFt * z.floors;
-    out.cost = buildings * z.costPerBuilding;
+    out.units = buildings * (z.unitsPerBuilding || 0);
+    out.population = out.units * (z.personsPerUnit || 0);
+    out.gfa = buildings * z.footprintSqFt * (z.floors || 1);
+    out.cost = buildings * (z.costPerBuilding || 0);
+    if (z.sqftPerJob) {
+      const share = z.nonResSharePct === undefined ? 0 : z.nonResSharePct / 100;
+      out.nonResGfa = out.gfa * share;
+      out.jobs = z.sqftPerJob ? out.nonResGfa / z.sqftPerJob : 0;
+    }
     return out;
   }
   out.gfa = acres * SQFT_PER_ACRE * (z.far || 0);
@@ -324,15 +368,16 @@ export function cityStats(city) {
   const counts = countUses(city);
   const acres = cellAcres(a);
   const streets = streetNetwork(city);
-  const areaOf = (id) => (id === "road" ? streets.rowAcres : counts[id] * acres);
-  const grossAcres = USES.reduce((n, u) => n + areaOf(u.id), 0);
+  const list = usesFor(city);
+  const areaOf = (id) => (id === "road" ? streets.rowAcres : (counts[id] || 0) * acres);
+  const grossAcres = list.reduce((n, u) => n + areaOf(u.id), 0);
   let units = 0;
   let population = 0;
   let jobs = 0;
   let gfa = 0;
   let buildingCount = 0;
   let buildingCost = 0;
-  for (const u of USES) {
+  for (const u of list) {
     const y = zoneYield(u.id, areaOf(u.id), a);
     buildingCount += y.buildings || 0;
     buildingCost += y.cost || 0;
@@ -341,13 +386,13 @@ export function cityStats(city) {
     jobs += y.jobs;
     gfa += y.gfa;
   }
-  const homeAcres = areaOf("res_low") + areaOf("res_med") + areaOf("res_high") + areaOf("mixed") + areaOf("building");
+  const homeAcres = list.filter((u) => HOME_KINDS.has(u.kind)).reduce((n, u) => n + areaOf(u.id), 0);
   const parkAcres = areaOf("park");
   const netDevAcres = grossAcres - streets.rowAcres - parkAcres - areaOf("none");
-  const mix = USES.map((u) => ({
+  const mix = list.map((u) => ({
     id: u.id,
-    label: u.label,
-    cells: counts[u.id],
+    label: (a.zones[u.id] && a.zones[u.id].name) || u.label,
+    cells: counts[u.id] || 0,
     acres: areaOf(u.id),
     percent: grossAcres > 0 ? (100 * areaOf(u.id)) / grossAcres : 0,
   }));
@@ -381,11 +426,11 @@ export function cityStats(city) {
 
 /** Deterministic example city (24 x 16), drawn as text so it is easy to read and tweak. */
 const SAMPLE_ROWS = [
-  "LLLLLLLRMMMMMMMRHHHHCCCC",
-  "LLLLLLLRMMMMMMMRHHHHCCCC",
-  "LLLLLLLRMMMMMMMRHHXXCCCC",
-  "LLLLLLLRMMPPPMMRHHXXCCCC",
-  "LLLLLLLRMMPPPMMRHHHHCCCC",
+  "SSSSLLLRMMMMMMMRHHHHCCCC",
+  "SSSSLLLRMMMMMMMRHHHHCCCC",
+  "SSSSLLLRMMMMMMMRHHXXCCCC",
+  "DDDDLLLRMMPPPMMRAAXXCCCC",
+  "DDDDLLLRMMPPPMMRAAAACCCC",
   "RRRRRRRRRRRRRRRRRRRRRRRR",
   "LLLLLLLRXXCCCXXRMMMMMMMM",
   "LLLLLLLRXVVCCXXRMMMMMMMM",
@@ -393,7 +438,7 @@ const SAMPLE_ROWS = [
   "LLLLLLLRXXCCCXXRMMPPPPMM",
   "RRRRRRRRRRRRRRRRRRRRRRRR",
   "MMMMMMMRLLLLLLLRIIIIIIII",
-  "MMMMMMMRLLLLLLLRIIIIIIII",
+  "UUUUMMMRLLLLLLLRIIIIIIII",
   "MMMMMMMRBBBBPPPRIIIIIIII",
   "MMMMMMMRBBBBPPPRIIIIIIII",
   "MMMMMMMRBBBBPPPRIIIIIIII",
@@ -410,7 +455,7 @@ export function sampleCity() {
 export function serializeCity(city) {
   const rows = [];
   for (let y = 0; y < city.rows; y += 1) rows.push(city.cells.slice(y * city.cols, (y + 1) * city.cols).join(""));
-  return JSON.stringify({ version: 2, cols: city.cols, rows: city.rows, cells: rows, assumptions: city.assumptions }, null, 2);
+  return JSON.stringify({ version: 3, cols: city.cols, rows: city.rows, cells: rows, assumptions: city.assumptions, catalog: city.catalog || [] }, null, 2);
 }
 
 /** Validate and normalise untrusted JSON. Throws on garbage. Accepts version 1 files (old density keys). */
@@ -421,11 +466,29 @@ export function parseCity(input) {
   const rows = clampInt(raw.rows, MIN_SIZE, MAX_SIZE, NaN);
   if (!Number.isFinite(cols) || !Number.isFinite(rows)) throw new Error("Map size is missing or out of range (4 to 60).");
   const city = emptyCity(cols, rows);
+  if (Array.isArray(raw.catalog)) {
+    for (const item of raw.catalog) {
+      if (!item || typeof item !== "object") continue;
+      const code = typeof item.code === "string" && item.code.length === 1 ? item.code : "";
+      if (!code || USE_BY_CODE[code] || city.catalog.some((c) => c.code === code)) continue;
+      const id = typeof item.id === "string" && item.id.startsWith("imp_") ? item.id.slice(0, 12) : `imp_${code}`;
+      city.catalog.push({
+        id,
+        code,
+        label: typeof item.label === "string" && item.label.trim() ? item.label.trim().slice(0, 60) : "Imported building",
+        color: typeof item.color === "string" && /^#[0-9a-fA-F]{6}$/.test(item.color) ? item.color : IMPORT_COLORS[city.catalog.length % IMPORT_COLORS.length],
+        kind: item.kind === "mixed" ? "mixed" : "residential",
+        building: true,
+        roof: item.roof === "flat" ? "flat" : "pitch",
+        source: item.source === "home-design-planner" ? "home-design-planner" : "city-planner",
+      });
+    }
+  }
   for (let y = 0; y < rows; y += 1) {
     const line = typeof raw.cells[y] === "string" ? raw.cells[y] : "";
     for (let x = 0; x < cols; x += 1) {
       const ch = line[x];
-      city.cells[y * cols + x] = USE_BY_CODE[ch] ? ch : NONE;
+      city.cells[y * cols + x] = useByCode(city, ch) ? ch : NONE;
     }
   }
   const a = defaultAssumptions();
@@ -440,6 +503,20 @@ export function parseCity(input) {
   const rb = rz.building && typeof rz.building === "object" ? rz.building : {};
   a.zones.building.name = typeof rb.name === "string" && rb.name.trim() ? rb.name.trim().slice(0, 60) : a.zones.building.name;
   if (rb.source === "home-design-planner") a.zones.building.source = "home-design-planner";
+  for (const entry of city.catalog) {
+    const src = rz[entry.id] && typeof rz[entry.id] === "object" ? rz[entry.id] : {};
+    const fields = ZONE_FIELDS.building;
+    a.zones[entry.id] = {
+      name: typeof src.name === "string" && src.name.trim() ? src.name.trim().slice(0, 60) : entry.label,
+      footprintSqFt: clampNum(src.footprintSqFt, fields.footprintSqFt[0], fields.footprintSqFt[1], 1600),
+      floors: Math.round(clampNum(src.floors, fields.floors[0], fields.floors[1], 2)),
+      unitsPerBuilding: Math.round(clampNum(src.unitsPerBuilding, fields.unitsPerBuilding[0], fields.unitsPerBuilding[1], 1)),
+      coveragePct: clampNum(src.coveragePct, fields.coveragePct[0], fields.coveragePct[1], 35),
+      personsPerUnit: clampNum(src.personsPerUnit, fields.personsPerUnit[0], fields.personsPerUnit[1], 2.2),
+      costPerBuilding: clampNum(src.costPerBuilding, fields.costPerBuilding[0], fields.costPerBuilding[1], 0),
+      source: src.source === "home-design-planner" ? "home-design-planner" : entry.source,
+    };
+  }
   const rw = ra.walk && typeof ra.walk === "object" ? ra.walk : {};
   a.walk.fullScoreFeet = clampNum(rw.fullScoreFeet, 0, 20000, a.walk.fullScoreFeet);
   a.walk.zeroScoreFeet = clampNum(rw.zeroScoreFeet, 1, 40000, a.walk.zeroScoreFeet);
@@ -456,18 +533,22 @@ export const SCHEMA_VERSION = 1;
 export function citySummary(city) {
   const s = cityStats(city);
   const r = (n, d = 2) => (n === null ? null : Math.round(n * 10 ** d) / 10 ** d);
-  const b = city.assumptions.zones.building;
   const buildingTypes = [];
-  if (s.counts.building > 0) {
+  for (const u of usesFor(city)) {
+    if (!u.building) continue;
+    const cells = s.counts[u.id] || 0;
+    if (cells <= 0) continue;
+    const z = city.assumptions.zones[u.id] || {};
+    const y = zoneYield(u.id, cells * cellAcres(city.assumptions), city.assumptions);
     buildingTypes.push({
-      name: b.name,
-      source: b.source || "city-planner",
-      count: r(s.buildingCount, 1),
-      units: Math.round(zoneYield("building", s.counts.building * cellAcres(city.assumptions), city.assumptions).units),
-      footprintSqFt: b.footprintSqFt,
-      floors: b.floors,
-      unitsPerBuilding: b.unitsPerBuilding,
-      estimatedCost: Math.round(s.buildingCost),
+      name: z.name || u.label,
+      source: z.source || "city-planner",
+      count: r(y.buildings || 0, 1),
+      units: Math.round(y.units || 0),
+      footprintSqFt: z.footprintSqFt,
+      floors: z.floors,
+      unitsPerBuilding: z.unitsPerBuilding,
+      estimatedCost: Math.round(y.cost || 0),
     });
   }
   return {
@@ -511,8 +592,57 @@ export function parseBuildingType(input) {
 export function applyBuildingType(city, bt) {
   const z = city.assumptions.zones.building;
   Object.assign(z, bt, { source: "home-design-planner" });
+  addCatalogEntry(city, bt);
   return city;
 }
+
+function roofFor(bt) {
+  const floors = bt.floors || 1;
+  const units = bt.unitsPerBuilding || bt.units || 1;
+  return floors <= 3 && units <= 4 ? "pitch" : "flat";
+}
+
+/** Add or update an imported design in the city's building palette. Reuses a slot if the name matches. */
+export function addCatalogEntry(city, bt) {
+  if (!city.catalog) city.catalog = [];
+  const name = bt.name || "Imported building";
+  const existing = city.catalog.find((c) => c.label === name && c.source === "home-design-planner");
+  const zone = {
+    name,
+    footprintSqFt: bt.footprintSqFt,
+    floors: bt.floors,
+    unitsPerBuilding: bt.unitsPerBuilding,
+    coveragePct: 35,
+    personsPerUnit: 2.2,
+    costPerBuilding: bt.costPerBuilding || 0,
+    source: "home-design-planner",
+  };
+  if (existing) {
+    existing.roof = roofFor(bt);
+    existing.label = name;
+    const prev = city.assumptions.zones[existing.id] || {};
+    city.assumptions.zones[existing.id] = { ...zone, coveragePct: prev.coveragePct ?? 35, personsPerUnit: prev.personsPerUnit ?? 2.2 };
+    return existing;
+  }
+  const used = new Set(city.catalog.map((c) => c.code));
+  const code = IMPORT_CODES.find((c) => !used.has(c));
+  if (!code) throw new Error("The building palette is full (8 imported designs). Send one with the same name to replace it.");
+  const id = `imp_${code}`;
+  const entry = {
+    id,
+    code,
+    label: name,
+    color: IMPORT_COLORS[city.catalog.length % IMPORT_COLORS.length],
+    kind: "residential",
+    building: true,
+    roof: roofFor(bt),
+    source: "home-design-planner",
+  };
+  city.catalog.push(entry);
+  city.assumptions.zones[id] = zone;
+  return entry;
+}
+
 
 /** Stop spreadsheet apps from running a cell that starts with = + - or @. */
 export function csvCell(v) {

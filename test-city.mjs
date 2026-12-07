@@ -269,7 +269,9 @@ assert.equal(sum.intersections, 4);
 assert.equal(sum.dwellingUnits, Math.round(ss.housingUnits));
 close(sum.grossAcres, Math.round(ss.grossAcres * 100) / 100);
 assert.ok(sum.note.includes("EXAMPLE"));
-assert.equal(sum.buildingTypes.length, 1); // the sample has a block of the example building type
+assert.ok(sum.buildingTypes.length >= 4); // sample places houses, duplexes, apartments, mixed-use (and the example type)
+assert.ok(sum.buildingTypes.some((t) => t.name === "Single-family house"));
+assert.ok(sum.buildingTypes.some((t) => t.name === "Apartment building"));
 assert.equal(citySummary(emptyCity(4, 4)).buildingTypes.length, 0);
 
 // ---- building type zone, hand-derived ----
@@ -311,6 +313,14 @@ const siteBack = parseCity(serializeCity(site));
 assert.equal(siteBack.assumptions.zones.building.name, "Sample duplex");
 assert.equal(siteBack.assumptions.zones.building.footprintSqFt, 780);
 assert.equal(siteBack.assumptions.zones.building.source, "home-design-planner");
+assert.equal(site.catalog.length, 1);
+assert.equal(site.catalog[0].code, "2");
+assert.equal(site.catalog[0].label, "Sample duplex");
+assert.equal(site.catalog[0].roof, "pitch");
+assert.equal(siteBack.catalog.length, 1);
+assert.equal(siteBack.catalog[0].code, "2");
+assert.equal(siteBack.assumptions.zones.imp_2.footprintSqFt, 780);
+assert.equal(JSON.parse(serializeCity(sample)).version, 3);
 // invalid building files are rejected with a reason
 assert.throws(() => parseBuildingType({ ...bt, schema: "urban-dev/site-summary" }));
 assert.throws(() => parseBuildingType({ ...bt, version: 2 }), /version 2/);

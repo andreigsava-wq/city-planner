@@ -3,7 +3,7 @@
  * Extrudes parcels, buildings and streets from the plan. Orbit, zoom and pan.
  * Heights are a simple estimate from FAR or building floors, not a massing study.
  */
-import { USE_BY_CODE, getCell } from "./city.js";
+import { getCell, useByCode } from "./city.js";
 
 const FLOOR_FT = 12;
 const PARK_HT = 2;
@@ -173,19 +173,51 @@ function addBox(mesh, x0, y0, z0, x1, y1, z1, color) {
   }
 }
 
+function addQuad(mesh, a, b, c, d, color, k) {
+  const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+  const adx = d[0] - a[0], ady = d[1] - a[1], adz = d[2] - a[2];
+  let nx = aby * adz - abz * ady;
+  let ny = abz * adx - abx * adz;
+  let nz = abx * ady - aby * adx;
+  const len = Math.hypot(nx, ny, nz) || 1;
+  nx /= len; ny /= len; nz /= len;
+  const col = shade(color, k);
+  const base = mesh.positions.length / 3;
+  for (const p of [a, b, c, d]) {
+    mesh.positions.push(p[0], p[1], p[2]);
+    mesh.normals.push(nx, ny, nz);
+    mesh.colors.push(col[0], col[1], col[2]);
+  }
+  mesh.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
+/** Simple pitched roof along the longer plan edge. Cheap, not a framing model. */
+function addPitchedRoof(mesh, x0, yTop, z0, x1, z1, color) {
+  const dx = x1 - x0, dz = z1 - z0;
+  const rise = Math.min(16, Math.max(6, Math.min(dx, dz) * 0.28));
+  const ridge = yTop + rise;
+  if (dx >= dz) {
+    const mx = (x0 + x1) / 2;
+    addQuad(mesh, [x0, yTop, z0], [x0, yTop, z1], [mx, ridge, z1], [mx, ridge, z0], color, 1.18);
+    addQuad(mesh, [x1, yTop, z1], [x1, yTop, z0], [mx, ridge, z0], [mx, ridge, z1], color, 1.05);
+  } else {
+    const mz = (z0 + z1) / 2;
+    addQuad(mesh, [x0, yTop, z0], [x1, yTop, z0], [x1, ridge, mz], [x0, ridge, mz], color, 1.18);
+    addQuad(mesh, [x1, yTop, z1], [x0, yTop, z1], [x0, ridge, mz], [x1, ridge, mz], color, 1.05);
+  }
+}
+
 function coverageFor(use, assumptions) {
-  if (use.id === "building") return Math.max(0.08, Math.min(0.95, assumptions.zones.building.coveragePct / 100));
+  const z = assumptions.zones[use.id];
+  if (z && z.coveragePct != null) return Math.max(0.08, Math.min(0.95, z.coveragePct / 100));
   return COVERAGE[use.id] ?? 0.45;
 }
 
 function heightFor(use, assumptions) {
   if (use.kind === "park") return PARK_HT;
   if (use.kind === "road" || use.kind === "none") return 0;
-  if (use.id === "building") {
-    const floors = Math.max(1, assumptions.zones.building.floors || 1);
-    return floors * FLOOR_FT;
-  }
   const zone = assumptions.zones[use.id];
+  if (zone && zone.floors) return Math.max(1, zone.floors) * FLOOR_FT;
   const far = zone && zone.far ? zone.far : 0;
   if (!(far > 0)) return 0;
   const cov = coverageFor(use, assumptions);
@@ -207,13 +239,14 @@ function buildMesh(city) {
 
   for (let y = 0; y < city.rows; y += 1) {
     for (let x = 0; x < city.cols; x += 1) {
-      const use = USE_BY_CODE[city.cells[y * city.cols + x]];
+      const use = useByCode(city, city.cells[y * city.cols + x]);
       const x0 = x * S - ox;
       const z0 = y * S - oz;
       const x1 = x0 + S;
       const z1 = z0 + S;
       const cx = x0 + S / 2;
       const cz = z0 + S / 2;
+      if (!use) continue;
       const color = hexRgb(use.color);
 
       if (use.kind === "none") continue;
@@ -248,6 +281,7 @@ function buildMesh(city) {
       const side = S * Math.sqrt(cov);
       const inset = Math.max(4, (S - side) / 2);
       addBox(mesh, x0 + inset, 0.4, z0 + inset, x1 - inset, 0.4 + ht, z1 - inset, color);
+      if (use.roof === "pitch") addPitchedRoof(mesh, x0 + inset, 0.4 + ht, z0 + inset, x1 - inset, z1 - inset, color);
     }
   }
   return mesh;
