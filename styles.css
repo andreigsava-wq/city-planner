@@ -294,3 +294,27 @@ a:hover { color: var(--accent-deep); }
   body { background: #fff; }
   .palette, .canvas-bar, .actions, .assump { display: none !important; }
 }
+
+.stats li.group { display: block; padding: 14px 0 4px; border-bottom: 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--results-muted); }
+.density-row { grid-template-columns: minmax(130px, 1.1fr) repeat(5, minmax(70px, 1fr)); }
+.density-row .derived { grid-column: 1 / -1; margin: -2px 0 6px; font-size: 0.8rem; color: var(--ink-faint); }
+.field input.invalid { border-color: var(--danger); background: var(--danger-soft); }
+@media (max-width: 760px) {
+  .density-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .density-row .name { grid-column: 1 / -1; min-height: 24px; }
+}
+
+/* Urban development toolkit links (shared by all three apps) */
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: -8px 0 18px; font-size: 0.9rem; }
+.flow-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); margin-right: 4px; }
+.flow a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--card); color: var(--ink-soft); font-weight: 650; text-decoration: none; }
+.flow a:hover { background: var(--paper-deep); color: var(--ink); }
+.flow a[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); }
+.flow a .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: 0.72rem; }
+.flow .arrow { color: var(--ink-faint); }
+.btn-flow { width: 100%; margin-top: 14px; }
+.results .btn-flow { background: var(--accent); color: #fff; }
+.results .btn-flow:hover { background: var(--accent-deep); }
+.import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: -4px 0 12px; }
+.import-row .hint { margin: 0; }
+@media (max-width: 520px) { .flow { gap: 6px; } .flow-label { width: 100%; } .flow a { padding: 0 10px; } }

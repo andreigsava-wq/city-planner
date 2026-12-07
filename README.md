@@ -1,63 +1,78 @@
 # City Planner
 
-A zoning and land-use block planner that runs in the browser. Paint a grid of parcels with land uses and watch the land-use mix, estimated residents and jobs, park space per resident, road share and a simple walkability score update live.
+Lay out a development site on a grid of parcels: zones, streets, parks and buildings. Live numbers in real planning units: **dwelling units, DU per acre (gross and net), floor area and FAR, jobs, park acres per 1,000 residents, street right-of-way share and street length**, plus a simple walkability score. Export a **site summary** for the Infrastructure Estimator.
 
-I look at buildings all day as a drywall estimator. This is me zooming out to the block and the neighborhood: what happens when you put apartments next to a park, or leave the shops on the far side of the map?
+I look at buildings all day as a drywall estimator. This is the site and neighborhood scale of a small urban development toolkit.
 
 **Try it live:** https://andreigsava-wq.github.io/city-planner/
 
-![The planner in a browser: a 24 by 16 parcel map in color, with city stats on the right.](screenshot.png)
+![The planner in a browser: a 24 by 16 parcel site in color, with planning stats on the right.](screenshot.png)
 
 <img src="screenshot-phone.png" alt="The same planner on a phone." width="280">
 
+## Part of a three-app urban development toolkit
+
+| Step | App | Hands on |
+| --- | --- | --- |
+| 1 | [Home Design Planner](https://andreigsava-wq.github.io/home-design-planner/): design one building type | `building-type.json` → City Planner |
+| 2 | [City Planner](https://andreigsava-wq.github.io/city-planner/): lay out zones, streets and parks on a site | `site-summary.json` → Infrastructure Estimator |
+| 3 | [Infrastructure Estimator](https://andreigsava-wq.github.io/infrastructure-estimator/): price the streets and utilities | cost per dwelling unit and per acre |
+
+Each app links to the other two in its header. The files are plain JSON with a `schema` name and a `version` number, checked on import. The formats are in [SCHEMA.md](SCHEMA.md). Every app also works on its own.
+
 ## Features
 
-- A grid of parcels (4 to 60 per side). Paint with **Brush** (1×1, 2×2 or 3×3), **Rectangle**, or **Fill**. Undo and redo.
-- Land uses: residential low / medium / high, commercial, industrial, park, civic, and roads.
-- Live stats: **land-use mix %**, **estimated residents and jobs**, housing units, jobs per resident, **park space per resident**, **road share**.
-- A **walkability score** (0 to 100) with an optional heat map over the residential parcels.
-- Every density and walking number is **editable**.
-- Saves automatically in your browser. **Save / load JSON**, **export PNG** (map plus a stats strip), and **export stats CSV**.
-- Phone friendly: big targets, touch painting.
+- A grid of parcels (4 to 60 per side). Paint with **Brush**, **Rectangle** or **Fill**. Undo and redo.
+- Land uses: residential low / medium / high, **mixed use**, commercial, industrial, civic, park, street right-of-way, and **Building**, a building type imported from the Home Design Planner.
+- Stats in groups: land (gross and net acres, street right-of-way share, street length, intersections), housing and jobs (DU, gross and net DU/ac, floor area, net FAR, jobs per DU), open space (park acres per 1,000 residents, sq ft per resident), and walkability.
+- Each zone's assumptions are editable, with rule-of-thumb readouts (people per acre, floor sq ft per DU, jobs per acre). Out-of-range entries are flagged and not used.
+- **Import from Home Design Planner** and **Export for Infrastructure Estimator** (see [SCHEMA.md](SCHEMA.md)).
+- Saves in your browser. Save / load map JSON, export PNG, export stats CSV.
 
 ## How to use it
 
-1. Pick a land use, then drag across the grid. Or press **Load sample** to see a worked example.
-2. Use **Rectangle** to block in a district, and **Fill** to repaint a connected area.
-3. Open **Assumptions** and change the densities and parcel size to match the place you are thinking about.
-4. Turn on the **walkability heat map** to see which homes are far from shops and parks.
+1. Pick a land use and drag across the grid, or press **Load sample**.
+2. Paint streets as connected lines of street squares.
+3. Optional: **Import from Home Design Planner**, then paint parcels with the green **Building** use.
+4. Change the assumptions to match the place you are thinking about.
+5. **Export for Infrastructure Estimator**, then in the estimator press **Import from City Planner**.
 
-Keyboard: `0` to `8` choose a land use, `B` brush, `R` rectangle, `F` fill, `Ctrl+Z` undo.
+Keyboard: `0` to `9` choose a land use, `B` brush, `R` rectangle, `F` fill, `Ctrl+Z` undo.
 
 ## The numbers are examples
 
-**Every density, household size and distance here is an EXAMPLE assumption that you edit. None of it is real planning data, a standard, or advice.**
+**Every density, floor-area ratio, household size, job density and distance here is an EXAMPLE assumption that you edit. None of it is real planning data, a zoning standard, or advice.**
 
 | Land use | Example assumption |
 | --- | --- |
-| Residential, low | 5 units/acre, 2.7 people/unit |
-| Residential, medium | 18 units/acre, 2.3 people/unit |
-| Residential, high | 60 units/acre, 1.9 people/unit |
-| Commercial | 30 jobs/acre |
-| Industrial | 12 jobs/acre |
-| Civic | 20 jobs/acre |
-| Parcel size | 200 ft × 200 ft (about 0.92 acre) |
-| Walk score | Full marks within 400 ft, zero beyond 2,640 ft (half a mile) |
+| Residential, low | 5 DU/ac, 2.7 people/DU, FAR 0.3 |
+| Residential, medium | 18 DU/ac, 2.4 people/DU, FAR 0.8 |
+| Residential, high | 60 DU/ac, 1.9 people/DU, FAR 2.0 |
+| Mixed use | 40 DU/ac, 1.8 people/DU, FAR 2.5, 25% of floor area non-residential at 350 sq ft/job |
+| Commercial | FAR 0.5, 400 sq ft/job |
+| Industrial | FAR 0.4, 1,000 sq ft/job |
+| Civic | FAR 0.5, 600 sq ft/job |
+| Building (until you import one) | "Example fourplex": 3,000 sq ft footprint, 2 floors, 4 DU, $1.2M each, 35% lot coverage, 2.2 people/DU |
+| Parcel square | 200 ft × 200 ft (about 0.92 acre) |
+| Street right-of-way | 60 ft wide |
+| Walk score | Full marks within 400 ft, zero beyond 2,640 ft |
 
 How it is calculated:
 
-- Residents = parcel acres × units per acre × people per unit. Jobs = parcel acres × jobs per acre.
-- Park space per resident = park acres in square feet ÷ residents.
-- Road share = road parcels ÷ all parcels.
-- Walkability: for each residential parcel, the grid distance to the nearest commercial parcel and the nearest park. Each scores 100 inside the "full" distance and falls in a straight line to 0 at the "zero" distance. Shops count 60% and parks 40%. The city score is weighted by how many people live in each parcel.
+- Dwelling units = acres × DU/ac. Residents = DU × people per DU. Floor area = acres × 43,560 × FAR. Jobs = non-residential floor area ÷ sq ft per job.
+- Building use: buildings = acres × 43,560 × lot coverage ÷ footprint; then DU, floor area and cost per building.
+- Streets: each street square is a strip of right-of-way along its centreline, not a whole parcel. Street length = square side × max(1, connected neighbours ÷ 2). Right-of-way area = length × width, minus the overlap where streets cross. The rest of the square is not counted as land for any use.
+- Gross density = DU ÷ all acres. Net residential density = DU ÷ residential, mixed-use and building acres. Net FAR = floor area ÷ net developed acres.
+- Park acres per 1,000 residents = park acres × 1,000 ÷ residents.
+- Walkability: for each home parcel, the grid distance to the nearest shop (commercial or mixed use) and the nearest park. Each scores 100 inside the "full" distance and falls in a straight line to 0 at the "zero" distance. Shops 60%, parks 40%, weighted by residents.
 
 ## Limitations
 
-- Walkability is a simple heuristic. Distances are straight grid distances between parcel centers. They don't follow streets, hills, barriers or crossings, and it isn't the commercial Walk Score.
-- Roads are just parcels. There is no street network, traffic, transit, or utilities.
-- One parcel holds one use. Mixed-use buildings, lot coverage, height limits, floor-area ratio and setbacks aren't modelled.
-- Parks and roads don't add jobs or people. Houses and jobs don't depend on each other.
-- It's a thinking tool for comparing ideas, not a zoning proposal or a forecast.
+- A schematic grid, not a survey or a parcel map. One parcel square holds one use.
+- Street length and right-of-way are approximations from the grid pattern. No traffic, transit, grades or curves.
+- Walkability uses straight grid distances between parcel centres, not the street network. It is not the commercial Walk Score.
+- One imported building type at a time. Building counts can be fractional (a density estimate, not a lot layout).
+- Not a zoning proposal, a forecast, or a fiscal or traffic study.
 - localStorage is per browser and per device. Save JSON if you want a backup.
 
 ## Run it locally
@@ -68,13 +83,14 @@ No build step and no dependencies. From this folder:
 python3 -m http.server
 ```
 
-Open http://localhost:8000. Run the logic tests with `node test-city.mjs` (or `npm test`).
+Open http://localhost:8000. Run the logic tests with `npm test` (or `node test-city.mjs`). The header links to the other two apps are relative (`../city-planner/` and so on). They work on GitHub Pages, or locally if you serve the folder that holds all three repos.
 
 ## Files
 
-- `city.js`: the pure logic (land uses, painting, stats, walkability, save/load validation, CSV).
+- `city.js`: the pure logic (land uses, zone yields, street network, stats, walkability, building-type import, site-summary export, save/load validation, CSV).
 - `app.js`: the canvas, input and UI.
-- `test-city.mjs`: tests for `city.js`.
+- `test-city.mjs`: tests for `city.js`, including the import / export round trip.
+- `SCHEMA.md`: the shared file formats.
 
 Fonts (Source Sans 3 and Source Serif 4) are self-hosted under the SIL Open Font License, in `fonts/`.
 

@@ -1,42 +1,71 @@
 /**
- * Land-use block planner math.
+ * Land-use block planner math for early urban-development studies.
  * Pure functions only: no DOM, no storage.
- * Every density and walking number is an EXAMPLE assumption the user edits. None is market data.
+ * Every density, FAR, job and walking number is an EXAMPLE assumption the user edits.
+ * None of it is real planning data, a standard, or a forecast.
  */
 
 export const SQFT_PER_ACRE = 43560;
+export const FEET_PER_MILE = 5280;
 export const MIN_SIZE = 4;
 export const MAX_SIZE = 60;
 export const DEFAULT_COLS = 24;
 export const DEFAULT_ROWS = 16;
 
-/** Land uses. `code` is the single character stored in saved files. */
+/**
+ * Land uses. `code` is the single character stored in saved files.
+ * kind: residential (homes only), mixed (homes + jobs, also a shopping destination), jobs, park, road, none.
+ */
 export const USES = [
   { id: "none", code: ".", label: "Undeveloped", short: "", color: "#efe9dc", kind: "none" },
   { id: "res_low", code: "L", label: "Residential, low", short: "RL", color: "#f1d9a0", kind: "residential" },
   { id: "res_med", code: "M", label: "Residential, medium", short: "RM", color: "#e3a857", kind: "residential" },
   { id: "res_high", code: "H", label: "Residential, high", short: "RH", color: "#c26a2b", kind: "residential" },
+  { id: "mixed", code: "X", label: "Mixed use", short: "MU", color: "#a2557f", kind: "mixed" },
   { id: "commercial", code: "C", label: "Commercial", short: "C", color: "#c95a5a", kind: "jobs" },
   { id: "industrial", code: "I", label: "Industrial", short: "I", color: "#8a8f98", kind: "jobs" },
   { id: "park", code: "P", label: "Park / open space", short: "P", color: "#7fae6b", kind: "park" },
   { id: "civic", code: "V", label: "Civic / institutional", short: "V", color: "#6f8fc4", kind: "jobs" },
-  { id: "road", code: "R", label: "Road", short: "", color: "#4a4640", kind: "road" },
+  { id: "building", code: "B", label: "Building type", short: "BT", color: "#4f8a72", kind: "residential" },
+  { id: "road", code: "R", label: "Street right-of-way", short: "", color: "#4a4640", kind: "road" },
 ];
 export const USE_BY_ID = Object.fromEntries(USES.map((u) => [u.id, u]));
 export const USE_BY_CODE = Object.fromEntries(USES.map((u) => [u.code, u]));
 export const NONE = ".";
+export const HOME_KINDS = new Set(["residential", "mixed"]);
+export const SHOP_CODES = ["C", "X"]; // commercial and mixed use count as places to shop
 
-/** EXAMPLE assumptions. Residential: dwelling units per acre and people per unit. Jobs: jobs per acre. */
+/**
+ * Editable fields per zone, with limits. Residential intensity is set in dwelling units per acre (DU/ac);
+ * non-residential intensity is set as floor-area ratio (FAR) and floor area per job.
+ */
+export const ZONE_FIELDS = {
+  res_low: { unitsPerAcre: [0, 500], personsPerUnit: [0, 20], far: [0, 30] },
+  res_med: { unitsPerAcre: [0, 500], personsPerUnit: [0, 20], far: [0, 30] },
+  res_high: { unitsPerAcre: [0, 500], personsPerUnit: [0, 20], far: [0, 30] },
+  mixed: { unitsPerAcre: [0, 500], personsPerUnit: [0, 20], far: [0, 30], nonResSharePct: [0, 100], sqftPerJob: [1, 100000] },
+  commercial: { far: [0, 30], sqftPerJob: [1, 100000] },
+  industrial: { far: [0, 30], sqftPerJob: [1, 100000] },
+  civic: { far: [0, 30], sqftPerJob: [1, 100000] },
+  // a building type, usually imported from the Home Design Planner (urban-dev/building-type)
+  building: { footprintSqFt: [1, 1000000], floors: [1, 200], unitsPerBuilding: [0, 5000], coveragePct: [0, 100], personsPerUnit: [0, 20], costPerBuilding: [0, 1e10] },
+};
+
+/** EXAMPLE assumptions. Placeholders to edit, not data. */
 export function defaultAssumptions() {
   return {
-    cellFeet: 200, // one parcel is a square this many feet on a side
-    density: {
-      res_low: { unitsPerAcre: 5, personsPerUnit: 2.7 },
-      res_med: { unitsPerAcre: 18, personsPerUnit: 2.3 },
-      res_high: { unitsPerAcre: 60, personsPerUnit: 1.9 },
-      commercial: { jobsPerAcre: 30 },
-      industrial: { jobsPerAcre: 12 },
-      civic: { jobsPerAcre: 20 },
+    cellFeet: 200, // one parcel square is this many feet on a side
+    rowWidthFt: 60, // a street square counts as one parcel-length of street this wide
+    zones: {
+      res_low: { unitsPerAcre: 5, personsPerUnit: 2.7, far: 0.3 },
+      res_med: { unitsPerAcre: 18, personsPerUnit: 2.4, far: 0.8 },
+      res_high: { unitsPerAcre: 60, personsPerUnit: 1.9, far: 2 },
+      mixed: { unitsPerAcre: 40, personsPerUnit: 1.8, far: 2.5, nonResSharePct: 25, sqftPerJob: 350 },
+      commercial: { far: 0.5, sqftPerJob: 400 },
+      industrial: { far: 0.4, sqftPerJob: 1000 },
+      civic: { far: 0.5, sqftPerJob: 600 },
+      // EXAMPLE building type until you import one; lot coverage = building footprint share of each parcel
+      building: { name: "Example fourplex", footprintSqFt: 3000, floors: 2, unitsPerBuilding: 4, coveragePct: 35, personsPerUnit: 2.2, costPerBuilding: 1200000 },
     },
     walk: {
       fullScoreFeet: 400, // at or inside this distance a destination scores 100
@@ -45,23 +74,23 @@ export function defaultAssumptions() {
   };
 }
 
-/** Weights for the walkability score. A simple heuristic, not Walk Score. */
-export const WALK_WEIGHTS = { commercial: 0.6, park: 0.4 };
+/** Weights for the walkability heuristic. Not Walk Score. */
+export const WALK_WEIGHTS = { shops: 0.6, park: 0.4 };
 
 export function emptyCity(cols = DEFAULT_COLS, rows = DEFAULT_ROWS) {
   const c = clampInt(cols, MIN_SIZE, MAX_SIZE, DEFAULT_COLS);
   const r = clampInt(rows, MIN_SIZE, MAX_SIZE, DEFAULT_ROWS);
-  return { version: 1, cols: c, rows: r, cells: new Array(c * r).fill(NONE), assumptions: defaultAssumptions() };
+  return { version: 2, cols: c, rows: r, cells: new Array(c * r).fill(NONE), assumptions: defaultAssumptions() };
 }
 
 function clampInt(v, lo, hi, fallback) {
   const n = Math.round(Number(v));
-  if (!Number.isFinite(n)) return fallback;
+  if (v === null || v === "" || !Number.isFinite(n)) return fallback;
   return Math.min(hi, Math.max(lo, n));
 }
 function clampNum(v, lo, hi, fallback) {
   const n = Number(v);
-  if (!Number.isFinite(n)) return fallback;
+  if (v === null || v === "" || typeof v === "boolean" || !Number.isFinite(n)) return fallback;
   return Math.min(hi, Math.max(lo, n));
 }
 
@@ -125,9 +154,7 @@ export function resizeCity(city, cols, rows) {
   }
   return { ...city, cols: c, rows: r, cells };
 }
-export function cloneCity(city) {
-  return JSON.parse(JSON.stringify({ ...city, cells: city.cells }));
-}
+
 
 export function cellAcres(assumptions) {
   return (assumptions.cellFeet * assumptions.cellFeet) / SQFT_PER_ACRE;
@@ -139,24 +166,82 @@ export function countUses(city) {
   return counts;
 }
 
-/** Population, jobs, housing units for one cell's use. */
-export function cellYield(useId, assumptions) {
-  const acres = cellAcres(assumptions);
-  const d = assumptions.density[useId];
-  if (!d) return { units: 0, population: 0, jobs: 0 };
-  if (d.unitsPerAcre !== undefined) {
-    const units = acres * d.unitsPerAcre;
-    return { units, population: units * d.personsPerUnit, jobs: 0 };
+/**
+ * Dwelling units, residents, building floor area (GFA) and jobs for a given land area of one zone.
+ * Residential: units = acres x DU/ac; residents = units x persons/unit; GFA = acres x 43,560 x FAR.
+ * Non-residential: GFA = acres x 43,560 x FAR; jobs = GFA / floor area per job.
+ * Mixed use: homes from DU/ac, plus jobs from the non-residential share of its GFA.
+ */
+export function zoneYield(useId, acres, assumptions) {
+  const z = assumptions.zones[useId];
+  const out = { units: 0, population: 0, jobs: 0, gfa: 0, nonResGfa: 0 };
+  if (!z || !(acres > 0)) return out;
+  if (useId === "building") {
+    // buildings per acre = (43,560 x lot coverage) / footprint; then units, people, floor area and cost per building
+    const buildings = (acres * SQFT_PER_ACRE * (z.coveragePct / 100)) / z.footprintSqFt;
+    out.buildings = buildings;
+    out.units = buildings * z.unitsPerBuilding;
+    out.population = out.units * z.personsPerUnit;
+    out.gfa = buildings * z.footprintSqFt * z.floors;
+    out.cost = buildings * z.costPerBuilding;
+    return out;
   }
-  return { units: 0, population: 0, jobs: acres * (d.jobsPerAcre || 0) };
+  out.gfa = acres * SQFT_PER_ACRE * (z.far || 0);
+  if (z.unitsPerAcre !== undefined) {
+    out.units = acres * z.unitsPerAcre;
+    out.population = out.units * z.personsPerUnit;
+  }
+  if (z.sqftPerJob) {
+    const share = z.nonResSharePct === undefined ? 1 : z.nonResSharePct / 100;
+    out.nonResGfa = out.gfa * share;
+    out.jobs = out.nonResGfa / z.sqftPerJob;
+  }
+  return out;
 }
 
-/** Distance in feet from every cell to the nearest cell of `code` (Manhattan, cell centres). Infinity if none. */
-export function distanceField(city, code, cellFeet) {
+/** Number of street squares touching each street square (4-neighbour). */
+export function roadNeighbours(city, x, y) {
+  let n = 0;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (getCell(city, x + dx, y + dy) === "R") n += 1;
+  return n;
+}
+
+/**
+ * Street network from the painted squares. A street square is one parcel-length of street; where streets
+ * cross, a square carries both directions (4-way = 2 lengths, T = 1.5). Right-of-way area = length x ROW width,
+ * less the doubled-up crossing area, capped at the square's own area. Intersections are street squares with 3 or more street neighbours.
+ */
+export function streetNetwork(city) {
+  const a = city.assumptions;
+  const cellArea = a.cellFeet * a.cellFeet;
+  let lengthFt = 0;
+  let rowSqFt = 0;
+  let intersections = 0;
+  let squares = 0;
+  for (let y = 0; y < city.rows; y += 1) {
+    for (let x = 0; x < city.cols; x += 1) {
+      if (getCell(city, x, y) !== "R") continue;
+      squares += 1;
+      const n = roadNeighbours(city, x, y);
+      if (n >= 3) intersections += 1;
+      const len = a.cellFeet * Math.max(1, n / 2);
+      lengthFt += len;
+      // where streets cross, the crossing square of pavement would be counted twice: take it off once
+      const w = Math.min(a.rowWidthFt, a.cellFeet);
+      const overlap = n >= 3 ? ((n - 2) * w * w) / 2 : 0;
+      rowSqFt += Math.min(cellArea, Math.max(0, len * w - overlap));
+    }
+  }
+  return { squares, lengthFt, miles: lengthFt / FEET_PER_MILE, rowAcres: rowSqFt / SQFT_PER_ACRE, intersections };
+}
+
+/** Distance in feet from every cell to the nearest cell whose code is in `codes` (grid steps). Infinity if none. */
+export function distanceField(city, codes, cellFeet) {
+  const want = new Set(Array.isArray(codes) ? codes : [codes]);
   const dist = new Array(city.cells.length).fill(Infinity);
   const queue = [];
   for (let i = 0; i < city.cells.length; i += 1) {
-    if (city.cells[i] === code) {
+    if (want.has(city.cells[i])) {
       dist[i] = 0;
       queue.push(i);
     }
@@ -185,50 +270,37 @@ export function distanceScore(feet, fullFeet, zeroFeet) {
   return (100 * (zeroFeet - feet)) / (zeroFeet - fullFeet);
 }
 
-/** Per-cell walkability for residential cells (null elsewhere), plus a population-weighted city score. */
+/** Per-cell walkability for home cells (null elsewhere), plus a resident-weighted map score. A heuristic. */
 export function walkability(city) {
   const a = city.assumptions;
   const full = a.walk.fullScoreFeet;
   const zero = Math.max(a.walk.zeroScoreFeet, full + 1);
-  const toShops = distanceField(city, USE_BY_ID.commercial.code, a.cellFeet);
-  const toParks = distanceField(city, USE_BY_ID.park.code, a.cellFeet);
+  const toShops = distanceField(city, SHOP_CODES, a.cellFeet);
+  const toParks = distanceField(city, ["P"], a.cellFeet);
+  const acres = cellAcres(a);
   const cells = new Array(city.cells.length).fill(null);
   let weighted = 0;
   let pop = 0;
   let nearShops = 0;
   let nearParks = 0;
-  let shopFeetSum = 0;
-  let parkFeetSum = 0;
-  let shopFeetPop = 0;
-  let parkFeetPop = 0;
   for (let i = 0; i < city.cells.length; i += 1) {
     const use = USE_BY_CODE[city.cells[i]];
-    if (use.kind !== "residential") continue;
+    if (!HOME_KINDS.has(use.kind)) continue;
     const sc = distanceScore(toShops[i], full, zero);
     const pk = distanceScore(toParks[i], full, zero);
-    const score = WALK_WEIGHTS.commercial * sc + WALK_WEIGHTS.park * pk;
+    const score = WALK_WEIGHTS.shops * sc + WALK_WEIGHTS.park * pk;
     cells[i] = { score, shopFeet: toShops[i], parkFeet: toParks[i] };
-    const p = cellYield(use.id, a).population;
+    const p = zoneYield(use.id, acres, a).population;
     weighted += score * p;
     pop += p;
     if (toShops[i] <= zero) nearShops += p;
     if (toParks[i] <= zero) nearParks += p;
-    if (Number.isFinite(toShops[i])) {
-      shopFeetSum += toShops[i] * p;
-      shopFeetPop += p;
-    }
-    if (Number.isFinite(toParks[i])) {
-      parkFeetSum += toParks[i] * p;
-      parkFeetPop += p;
-    }
   }
   return {
     cells,
     score: pop > 0 ? weighted / pop : null,
     pctNearShops: pop > 0 ? (100 * nearShops) / pop : null,
     pctNearParks: pop > 0 ? (100 * nearParks) / pop : null,
-    avgShopFeet: shopFeetPop > 0 ? shopFeetSum / shopFeetPop : null,
-    avgParkFeet: parkFeetPop > 0 ? parkFeetSum / parkFeetPop : null,
   };
 }
 
@@ -241,66 +313,90 @@ export function walkLabel(score) {
   return "Car-only";
 }
 
+const ratio = (num, den) => (den > 0 ? num / den : null);
+
+/**
+ * All map statistics. Land area counts every non-street square in full plus the street right-of-way
+ * (not the whole street square), so totals are in real acres even though the drawing is schematic.
+ */
 export function cityStats(city) {
   const a = city.assumptions;
   const counts = countUses(city);
-  const total = city.cells.length;
   const acres = cellAcres(a);
+  const streets = streetNetwork(city);
+  const areaOf = (id) => (id === "road" ? streets.rowAcres : counts[id] * acres);
+  const grossAcres = USES.reduce((n, u) => n + areaOf(u.id), 0);
   let units = 0;
   let population = 0;
   let jobs = 0;
+  let gfa = 0;
+  let buildingCount = 0;
+  let buildingCost = 0;
   for (const u of USES) {
-    const y = cellYield(u.id, a);
-    units += y.units * counts[u.id];
-    population += y.population * counts[u.id];
-    jobs += y.jobs * counts[u.id];
+    const y = zoneYield(u.id, areaOf(u.id), a);
+    buildingCount += y.buildings || 0;
+    buildingCost += y.cost || 0;
+    units += y.units;
+    population += y.population;
+    jobs += y.jobs;
+    gfa += y.gfa;
   }
-  const parkAcres = counts.park * acres;
+  const homeAcres = areaOf("res_low") + areaOf("res_med") + areaOf("res_high") + areaOf("mixed") + areaOf("building");
+  const parkAcres = areaOf("park");
+  const netDevAcres = grossAcres - streets.rowAcres - parkAcres - areaOf("none");
   const mix = USES.map((u) => ({
     id: u.id,
     label: u.label,
     cells: counts[u.id],
-    acres: counts[u.id] * acres,
-    percent: total ? (100 * counts[u.id]) / total : 0,
+    acres: areaOf(u.id),
+    percent: grossAcres > 0 ? (100 * areaOf(u.id)) / grossAcres : 0,
   }));
-  const developed = total - counts.none;
-  const walk = walkability(city);
   return {
-    totalCells: total,
-    totalAcres: total * acres,
-    developedCells: developed,
+    totalCells: city.cells.length,
+    grossAcres,
+    homeAcres,
+    parkAcres,
+    netDevAcres,
     mix,
     counts,
     housingUnits: units,
+    buildingCount,
+    buildingCost,
     population,
     jobs,
-    jobsPerResident: population > 0 ? jobs / population : null,
-    parkAcres,
-    parkSqFtPerResident: population > 0 ? (parkAcres * SQFT_PER_ACRE) / population : null,
-    parkAcresPer1000: population > 0 ? (parkAcres * 1000) / population : null,
-    roadShare: total ? (100 * counts.road) / total : 0,
-    walk,
+    gfa,
+    grossDensityDUA: ratio(units, grossAcres), // dwelling units per gross acre
+    netResDensityDUA: ratio(units, homeAcres), // dwelling units per residential + mixed-use acre
+    residentsPerGrossAcre: ratio(population, grossAcres),
+    jobsPerAcreDeveloped: ratio(jobs, netDevAcres),
+    netFar: ratio(gfa, netDevAcres * SQFT_PER_ACRE), // floor area over developed land
+    jobsPerUnit: ratio(jobs, units), // jobs-housing ratio
+    parkSqFtPerResident: ratio(parkAcres * SQFT_PER_ACRE, population),
+    parkAcresPer1000: ratio(parkAcres * 1000, population),
+    roadShare: grossAcres > 0 ? (100 * streets.rowAcres) / grossAcres : 0,
+    streets,
+    walk: walkability(city),
   };
 }
 
-/** Deterministic example city (24 x 16), written out as a picture so it is easy to read and tweak. */
+/** Deterministic example city (24 x 16), drawn as text so it is easy to read and tweak. */
 const SAMPLE_ROWS = [
   "LLLLLLLRMMMMMMMRHHHHCCCC",
   "LLLLLLLRMMMMMMMRHHHHCCCC",
-  "LLLLLLLRMMMMMMMRHHHHCCCC",
-  "LLLLLLLRMMPPPMMRHHHHCCCC",
+  "LLLLLLLRMMMMMMMRHHXXCCCC",
+  "LLLLLLLRMMPPPMMRHHXXCCCC",
   "LLLLLLLRMMPPPMMRHHHHCCCC",
   "RRRRRRRRRRRRRRRRRRRRRRRR",
-  "LLLLLLLRCCCCCCCRMMMMMMMM",
-  "LLLLLLLRCVVCCCCRMMMMMMMM",
-  "LLLLLLLRCVVCCCCRMMPPPPMM",
-  "LLLLLLLRCCCCCCCRMMPPPPMM",
+  "LLLLLLLRXXCCCXXRMMMMMMMM",
+  "LLLLLLLRXVVCCXXRMMMMMMMM",
+  "LLLLLLLRXVVCCXXRMMPPPPMM",
+  "LLLLLLLRXXCCCXXRMMPPPPMM",
   "RRRRRRRRRRRRRRRRRRRRRRRR",
   "MMMMMMMRLLLLLLLRIIIIIIII",
   "MMMMMMMRLLLLLLLRIIIIIIII",
-  "MMMMMMMRLLLLPPPRIIIIIIII",
-  "MMMMMMMRLLLLPPPRIIIIIIII",
-  "MMMMMMMRLLLLPPPRIIIIIIII",
+  "MMMMMMMRBBBBPPPRIIIIIIII",
+  "MMMMMMMRBBBBPPPRIIIIIIII",
+  "MMMMMMMRBBBBPPPRIIIIIIII",
 ];
 
 export function sampleCity() {
@@ -314,10 +410,10 @@ export function sampleCity() {
 export function serializeCity(city) {
   const rows = [];
   for (let y = 0; y < city.rows; y += 1) rows.push(city.cells.slice(y * city.cols, (y + 1) * city.cols).join(""));
-  return JSON.stringify({ version: 1, cols: city.cols, rows: city.rows, cells: rows, assumptions: city.assumptions }, null, 2);
+  return JSON.stringify({ version: 2, cols: city.cols, rows: city.rows, cells: rows, assumptions: city.assumptions }, null, 2);
 }
 
-/** Validate and normalise untrusted JSON. Throws on garbage. */
+/** Validate and normalise untrusted JSON. Throws on garbage. Accepts version 1 files (old density keys). */
 export function parseCity(input) {
   const raw = typeof input === "string" ? JSON.parse(input) : input;
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.cells)) throw new Error("This file is not a City Planner map.");
@@ -335,13 +431,16 @@ export function parseCity(input) {
   const a = defaultAssumptions();
   const ra = raw.assumptions && typeof raw.assumptions === "object" ? raw.assumptions : {};
   a.cellFeet = clampNum(ra.cellFeet, 20, 2000, a.cellFeet);
-  for (const id of Object.keys(a.density)) {
-    const rd = (ra.density && ra.density[id]) || {};
-    for (const key of Object.keys(a.density[id])) {
-      a.density[id][key] = clampNum(rd[key], 0, key === "personsPerUnit" ? 20 : 2000, a.density[id][key]);
-    }
+  a.rowWidthFt = clampNum(ra.rowWidthFt, 1, 1000, a.rowWidthFt);
+  const rz = ra.zones && typeof ra.zones === "object" ? ra.zones : ra.density && typeof ra.density === "object" ? ra.density : {};
+  for (const [id, fields] of Object.entries(ZONE_FIELDS)) {
+    const src = rz[id] && typeof rz[id] === "object" ? rz[id] : {};
+    for (const [key, [lo, hi]] of Object.entries(fields)) a.zones[id][key] = clampNum(src[key], lo, hi, a.zones[id][key]);
   }
-  const rw = ra.walk || {};
+  const rb = rz.building && typeof rz.building === "object" ? rz.building : {};
+  a.zones.building.name = typeof rb.name === "string" && rb.name.trim() ? rb.name.trim().slice(0, 60) : a.zones.building.name;
+  if (rb.source === "home-design-planner") a.zones.building.source = "home-design-planner";
+  const rw = ra.walk && typeof ra.walk === "object" ? ra.walk : {};
   a.walk.fullScoreFeet = clampNum(rw.fullScoreFeet, 0, 20000, a.walk.fullScoreFeet);
   a.walk.zeroScoreFeet = clampNum(rw.zeroScoreFeet, 1, 40000, a.walk.zeroScoreFeet);
   if (a.walk.zeroScoreFeet <= a.walk.fullScoreFeet) a.walk.zeroScoreFeet = a.walk.fullScoreFeet + 1;
@@ -349,33 +448,115 @@ export function parseCity(input) {
   return city;
 }
 
+export const SITE_SUMMARY_SCHEMA = "urban-dev/site-summary";
+export const BUILDING_TYPE_SCHEMA = "urban-dev/building-type";
+export const SCHEMA_VERSION = 1;
+
+/** Site summary for the Infrastructure Estimator (schema "urban-dev/site-summary", see SCHEMA.md). */
+export function citySummary(city) {
+  const s = cityStats(city);
+  const r = (n, d = 2) => (n === null ? null : Math.round(n * 10 ** d) / 10 ** d);
+  const b = city.assumptions.zones.building;
+  const buildingTypes = [];
+  if (s.counts.building > 0) {
+    buildingTypes.push({
+      name: b.name,
+      source: b.source || "city-planner",
+      count: r(s.buildingCount, 1),
+      units: Math.round(zoneYield("building", s.counts.building * cellAcres(city.assumptions), city.assumptions).units),
+      footprintSqFt: b.footprintSqFt,
+      floors: b.floors,
+      unitsPerBuilding: b.unitsPerBuilding,
+      estimatedCost: Math.round(s.buildingCost),
+    });
+  }
+  return {
+    schema: SITE_SUMMARY_SCHEMA,
+    version: SCHEMA_VERSION,
+    source: "city-planner",
+    note: "Estimates from EXAMPLE assumptions in City Planner. Not real data.",
+    grossAcres: r(s.grossAcres),
+    netDevelopedAcres: r(s.netDevAcres),
+    parkAcres: r(s.parkAcres),
+    streetLengthFt: Math.round(s.streets.lengthFt),
+    streetRowWidthFt: city.assumptions.rowWidthFt,
+    intersections: s.streets.intersections,
+    dwellingUnits: Math.round(s.housingUnits),
+    population: Math.round(s.population),
+    jobs: Math.round(s.jobs),
+    buildingFloorAreaSqFt: Math.round(s.gfa),
+    buildingTypes,
+  };
+}
+
+/** Read a building type from the Home Design Planner (schema "urban-dev/building-type"). Throws if invalid. */
+export function parseBuildingType(input) {
+  const raw = typeof input === "string" ? JSON.parse(input) : input;
+  if (!raw || raw.schema !== BUILDING_TYPE_SCHEMA) throw new Error("This is not a Home Design Planner building type (urban-dev/building-type).");
+  if (!Number.isInteger(raw.version) || raw.version < 1) throw new Error("The building type has no valid version.");
+  if (raw.version > SCHEMA_VERSION) throw new Error(`This building type is version ${raw.version}; this app reads version ${SCHEMA_VERSION}. Update the app.`);
+  const f = ZONE_FIELDS.building;
+  const footprint = clampNum(raw.footprintSqFt, 0, f.footprintSqFt[1], 0);
+  if (!(footprint > 0)) throw new Error("The building type has no footprint. Draw rooms in the Home Design Planner first.");
+  return {
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 60) : "Imported building",
+    footprintSqFt: footprint,
+    floors: Math.round(clampNum(raw.floors, 1, 200, 1)),
+    unitsPerBuilding: Math.round(clampNum(raw.units, 0, 5000, 0)),
+    costPerBuilding: clampNum(raw.estimatedCost, 0, 1e10, 0),
+  };
+}
+
+/** Put an imported building type into the "Building type" zone. Lot coverage and people per unit are kept. */
+export function applyBuildingType(city, bt) {
+  const z = city.assumptions.zones.building;
+  Object.assign(z, bt, { source: "home-design-planner" });
+  return city;
+}
+
 /** Stop spreadsheet apps from running a cell that starts with = + - or @. */
 export function csvCell(v) {
-  let s = String(v);
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : ""; // numbers (even negative) are safe
+  let s = String(v ?? "");
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
+
+const blank = (v, d = 1) => (v === null || v === undefined ? "" : round(v, d));
 
 export function statsToCsv(city) {
   const s = cityStats(city);
   const a = city.assumptions;
   const rows = [
     ["Section", "Item", "Value", "Unit"],
-    ["Note", "All densities and walking limits are EXAMPLE assumptions, not market data", "", ""],
-    ["Map", "Columns x rows", `${city.cols} x ${city.rows}`, "parcels"],
+    ["Note", "All densities, FARs, job and walking figures are EXAMPLE assumptions, not real data", "", ""],
+    ["Map", "Columns x rows", `${city.cols} x ${city.rows}`, "parcel squares"],
     ["Map", "Parcel size", a.cellFeet, "ft per side"],
-    ["Map", "Total area", round(s.totalAcres, 1), "acres"],
+    ["Map", "Street right-of-way width", a.rowWidthFt, "ft"],
+    ["Map", "Gross land area", round(s.grossAcres, 2), "acres"],
+    ["Map", "Net developed area", round(s.netDevAcres, 2), "acres (excl. streets, parks, undeveloped)"],
   ];
-  for (const m of s.mix) rows.push(["Land use", m.label, round(m.percent, 1), `% (${m.cells} parcels, ${round(m.acres, 1)} acres)`]);
-  rows.push(["Estimate", "Housing units", Math.round(s.housingUnits), "units"]);
-  rows.push(["Estimate", "Population", Math.round(s.population), "people"]);
+  for (const m of s.mix) rows.push(["Land use", m.label, round(m.percent, 1), `% of gross (${m.cells} squares, ${round(m.acres, 2)} acres)`]);
+  rows.push(["Estimate", "Dwelling units", Math.round(s.housingUnits), "DU"]);
+  rows.push(["Estimate", "Residents", Math.round(s.population), "people"]);
   rows.push(["Estimate", "Jobs", Math.round(s.jobs), "jobs"]);
-  rows.push(["Estimate", "Park space per resident", s.parkSqFtPerResident === null ? "" : Math.round(s.parkSqFtPerResident), "sq ft"]);
-  rows.push(["Estimate", "Road share", round(s.roadShare, 1), "% of parcels"]);
-  rows.push(["Walkability", "Score (simple heuristic)", s.walk.score === null ? "" : Math.round(s.walk.score), "0-100"]);
-  for (const u of USES) {
-    const d = a.density[u.id];
-    if (d) rows.push(["Assumption", `${u.label} density`, Object.entries(d).map(([k, v]) => `${k}=${v}`).join("; "), "EXAMPLE"]);
+  rows.push(["Estimate", "Building floor area", Math.round(s.gfa), "sq ft"]);
+  if (s.counts.building > 0) {
+    rows.push(["Estimate", `Buildings of type "${a.zones.building.name}"`, round(s.buildingCount, 1), "buildings"]);
+    rows.push(["Estimate", `Building cost, "${a.zones.building.name}" (EXAMPLE)`, Math.round(s.buildingCost), "$"]);
+  }
+  rows.push(["Density", "Gross residential density", blank(s.grossDensityDUA), "DU per gross acre"]);
+  rows.push(["Density", "Net residential density", blank(s.netResDensityDUA), "DU per residential + mixed-use acre"]);
+  rows.push(["Density", "Net FAR", blank(s.netFar, 2), "floor area / developed land"]);
+  rows.push(["Density", "Jobs per dwelling unit", blank(s.jobsPerUnit, 2), "ratio"]);
+  rows.push(["Open space", "Park acres per 1,000 residents", blank(s.parkAcresPer1000, 2), "acres"]);
+  rows.push(["Open space", "Park space per resident", blank(s.parkSqFtPerResident, 0), "sq ft"]);
+  rows.push(["Streets", "Street right-of-way share", round(s.roadShare, 1), "% of gross"]);
+  rows.push(["Streets", "Street length (approx.)", Math.round(s.streets.lengthFt), "ft"]);
+  rows.push(["Streets", "Intersections", s.streets.intersections, "count"]);
+  rows.push(["Walkability", "Score (simple heuristic, not Walk Score)", blank(s.walk.score, 0), "0-100"]);
+  for (const [id, z] of Object.entries(a.zones)) {
+    rows.push(["Assumption", `${USE_BY_ID[id].label}`, Object.entries(z).filter(([k]) => k !== "source").map(([k, v]) => `${k}=${v}`).join("; "), "EXAMPLE"]);
   }
   rows.push(["Assumption", "Walk score full / zero distance", `${a.walk.fullScoreFeet} / ${a.walk.zeroScoreFeet}`, "ft"]);
   return rows.map((r) => r.map(csvCell).join(",")).join("\n") + "\n";

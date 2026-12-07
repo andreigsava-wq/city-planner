@@ -1,7 +1,7 @@
 import {
-  USES, USE_BY_CODE, USE_BY_ID, MAX_SIZE, MIN_SIZE, NONE, cellAcres, cityStats, defaultAssumptions, emptyCity,
+  USES, USE_BY_CODE, USE_BY_ID, MAX_SIZE, MIN_SIZE, ZONE_FIELDS, cellAcres, citySummary, cityStats, emptyCity,
   fillRect, floodFill, formatNumber, getCell, paintLine, parseCity, resizeCity, sampleCity, serializeCity,
-  statsToCsv, walkLabel,
+  statsToCsv, walkLabel, parseBuildingType, applyBuildingType,
 } from "./city.js";
 
 const STORAGE_KEY = "city-planner:v1";
@@ -167,8 +167,7 @@ function renderMap(c, size, { interactive }) {
       for (let x = 0; x < city.cols; x += 1) {
         const use = USE_BY_CODE[city.cells[y * city.cols + x]];
         if (!use.short) continue;
-        c.fillStyle = use.kind === "residential" && use.id === "res_low" ? "rgba(26,23,20,0.55)" : "rgba(255,255,255,0.8)";
-        if (use.id === "res_med" || use.id === "res_high" || use.id === "commercial" || use.id === "industrial" || use.id === "civic" || use.id === "park") c.fillStyle = "rgba(255,255,255,0.88)";
+        c.fillStyle = use.id === "res_low" ? "rgba(26,23,20,0.55)" : "rgba(255,255,255,0.88)";
         c.fillText(use.short, (x + 0.5) * size, (y + 0.5) * size);
       }
     }
@@ -307,12 +306,24 @@ function statsLive() {
 function changed() {
   stats = cityStats(city);
   renderStats();
+  renderDerived();
   updateUndo();
   save();
   draw();
 }
 
 // ---------- palette / tools ----------
+/** The building-type zone is named after the imported building. */
+function useLabel(u) {
+  if (u.id !== "building") return u.label;
+  return `Building: ${city.assumptions.zones.building.name}`;
+}
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+function refreshBuildingLabels() {
+  for (const el of document.querySelectorAll('[data-use="building"].use-label')) el.textContent = useLabel(USE_BY_ID.building);
+}
 function buildPalette() {
   const el = $("#palette");
   el.innerHTML = "";
@@ -322,7 +333,7 @@ function buildPalette() {
     b.className = "swatch-btn";
     b.setAttribute("role", "radio");
     b.dataset.code = u.code;
-    b.innerHTML = `<span class="swatch" style="background:${u.color}"></span><span>${u.label}</span><kbd>${i === 0 ? "0" : i}</kbd>`;
+    b.innerHTML = `<span class="swatch" style="background:${u.color}"></span><span class="use-label" data-use="${u.id}">${escapeHtml(useLabel(u))}</span>${i <= 9 ? `<kbd>${i}</kbd>` : ""}`;
     b.addEventListener("click", () => setCode(u.code));
     el.appendChild(b);
   });
@@ -331,7 +342,7 @@ function buildPalette() {
 function setCode(next) {
   code = next;
   for (const b of document.querySelectorAll(".swatch-btn")) b.setAttribute("aria-checked", String(b.dataset.code === next));
-  setStatus(`Painting with ${USE_BY_CODE[next].label}.`);
+  setStatus(`Painting with ${useLabel(USE_BY_CODE[next])}.`);
 }
 $("#tools").addEventListener("click", (e) => {
   const b = e.target.closest(".tool");
@@ -361,7 +372,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (/^[0-8]$/.test(e.key)) setCode(USES[Number(e.key)].code);
+  if (/^[0-9]$/.test(e.key) && USES[Number(e.key)]) setCode(USES[Number(e.key)].code);
   else if (e.key === "b") setTool("paint");
   else if (e.key === "r") setTool("rect");
   else if (e.key === "f") setTool("fill");
@@ -377,106 +388,158 @@ function renderStats() {
 
   const w = s.walk;
   $("#walk-score").textContent = w.score === null ? "n/a" : String(Math.round(w.score));
-  $("#walk-label").textContent = w.score === null ? "Walkability" : walkLabel(w.score);
+  $("#walk-label").textContent = w.score === null ? "Walkability (heuristic)" : `${walkLabel(w.score)} (heuristic)`;
   $("#walk-detail").textContent =
     w.score === null
-      ? "Paint some homes plus a shop or park."
-      : `${formatNumber(w.pctNearShops)}% of residents are within ${formatNumber(a.walk.zeroScoreFeet)} ft of a shop, ${formatNumber(w.pctNearParks)}% of a park.`;
+      ? "Paint some homes plus shops or a park."
+      : `${formatNumber(w.pctNearShops)}% of residents are within ${formatNumber(a.walk.zeroScoreFeet)} ft of shops (commercial or mixed use), ${formatNumber(w.pctNearParks)}% of a park.`;
   $("#walk-score").style.color = w.score === null ? "" : scoreColor(w.score);
 
-  $("#mixbar").innerHTML = s.mix
-    .filter((m) => m.cells)
+  const shown = s.mix.filter((m) => m.acres > 0);
+  $("#mixbar").innerHTML = shown
     .map((m) => `<span title="${m.label}: ${m.percent.toFixed(1)}%" style="width:${m.percent}%;background:${USE_BY_ID[m.id].color}"></span>`)
     .join("");
-  $("#mixbar").setAttribute("aria-label", "Land-use mix: " + s.mix.filter((m) => m.cells).map((m) => `${m.label} ${m.percent.toFixed(0)}%`).join(", "));
-  $("#mixlist").innerHTML = s.mix
-    .filter((m) => m.cells)
+  $("#mixbar").setAttribute("aria-label", "Land-use mix by acres: " + shown.map((m) => `${m.label} ${m.percent.toFixed(0)}%`).join(", "));
+  $("#mixlist").innerHTML = shown
     .map((m) => `<li><span class="dot" style="background:${USE_BY_ID[m.id].color}"></span>${m.label}<span class="pct">${m.percent.toFixed(1)}%</span></li>`)
     .join("");
 
-  const parkLine =
-    s.parkSqFtPerResident === null
-      ? "n/a"
-      : `${formatNumber(s.parkSqFtPerResident)} sq ft (${formatNumber(s.parkAcresPer1000, 1)} ac / 1,000)`;
-  const rows = [
-    ["Housing units (est.)", formatNumber(s.housingUnits)],
-    ["Jobs per resident", s.jobsPerResident === null ? "n/a" : formatNumber(s.jobsPerResident, 2)],
-    ["Park space per resident", parkLine],
-    ["Road share", pct(s.roadShare, 1)],
-    ["Map size", `${formatNumber(s.totalAcres, 0)} acres (${city.cols} × ${city.rows})`],
+  const na = (v, d = 1, unit = "") => (v === null ? "n/a" : `${formatNumber(v, d)}${unit}`);
+  const groups = [
+    ["Land", [
+      ["Gross land area", `${formatNumber(s.grossAcres, 1)} ac`],
+      ["Net developed area", `${formatNumber(s.netDevAcres, 1)} ac`],
+      ["Street right-of-way", `${pct(s.roadShare, 1)} of land`],
+      ["Street length (approx.)", `${formatNumber(s.streets.lengthFt)} ft · ${formatNumber(s.streets.miles, 2)} mi`],
+      ["Intersections", formatNumber(s.streets.intersections)],
+    ]],
+    ["Housing and jobs", [
+      ["Dwelling units", formatNumber(s.housingUnits)],
+      ...(s.counts.building > 0 ? [[`Buildings: ${escapeHtml(city.assumptions.zones.building.name)}`, `${formatNumber(s.buildingCount, 1)} · $${formatNumber(s.buildingCost / 1e6, 1)}M (EXAMPLE)`]] : []),
+      ["Gross density", na(s.grossDensityDUA, 1, " DU/ac")],
+      ["Net residential density", na(s.netResDensityDUA, 1, " DU/ac")],
+      ["Building floor area", `${formatNumber(s.gfa / 1e6, 2)}M sq ft`],
+      ["Net FAR", na(s.netFar, 2)],
+      ["Jobs per dwelling unit", na(s.jobsPerUnit, 2)],
+    ]],
+    ["Open space", [
+      ["Parks per 1,000 residents", na(s.parkAcresPer1000, 1, " ac")],
+      ["Park space per resident", na(s.parkSqFtPerResident, 0, " sq ft")],
+    ]],
   ];
-  $("#stats").innerHTML = rows.map(([k, v]) => `<li><span class="k">${k}</span><span class="v">${v}</span></li>`).join("");
-  $("#acre-hint").textContent = `One parcel is ${formatNumber(cellAcres(a), 2)} acres at ${formatNumber(a.cellFeet)} ft per side.`;
+  $("#stats").innerHTML = groups
+    .map(([title, rows]) => `<li class="group">${title}</li>` + rows.map(([k, v]) => `<li><span class="k">${k}</span><span class="v">${v}</span></li>`).join(""))
+    .join("");
+  $("#acre-hint").textContent = `One parcel square is ${formatNumber(cellAcres(a), 2)} acres at ${formatNumber(a.cellFeet)} ft per side. A street square counts as ${formatNumber(a.cellFeet)} ft of street with a ${formatNumber(a.rowWidthFt)} ft right-of-way.`;
 }
 
 // ---------- assumptions form ----------
-const DENSITY_FIELDS = {
-  res_low: [["unitsPerAcre", "Units / acre", 1], ["personsPerUnit", "People / unit", 0.1]],
-  res_med: [["unitsPerAcre", "Units / acre", 1], ["personsPerUnit", "People / unit", 0.1]],
-  res_high: [["unitsPerAcre", "Units / acre", 1], ["personsPerUnit", "People / unit", 0.1]],
-  commercial: [["jobsPerAcre", "Jobs / acre", 1]],
-  industrial: [["jobsPerAcre", "Jobs / acre", 1]],
-  civic: [["jobsPerAcre", "Jobs / acre", 1]],
+const FIELD_LABELS = {
+  unitsPerAcre: ["DU / acre", 1],
+  personsPerUnit: ["People / DU", 0.1],
+  far: ["FAR", 0.05],
+  nonResSharePct: ["Non-res. floor %", 1],
+  sqftPerJob: ["Sq ft / job", 10],
+  footprintSqFt: ["Footprint sq ft", 10],
+  floors: ["Floors", 1],
+  unitsPerBuilding: ["DU / building", 1],
+  coveragePct: ["Lot coverage %", 1],
+  costPerBuilding: ["Cost / bldg $", 1000],
 };
 
 function buildDensity() {
   const el = $("#density");
   el.innerHTML = "";
-  for (const [id, fields] of Object.entries(DENSITY_FIELDS)) {
+  for (const [id, fields] of Object.entries(ZONE_FIELDS)) {
     const use = USE_BY_ID[id];
     const row = document.createElement("div");
     row.className = "density-row";
     row.innerHTML =
-      `<div class="name"><span class="swatch" style="background:${use.color}"></span>${use.label}</div>` +
-      fields
-        .map(
-          ([key, label, step]) =>
-            `<div class="field"><label for="d-${id}-${key}">${label}</label><div class="field-control"><input id="d-${id}-${key}" data-use="${id}" data-key="${key}" type="number" inputmode="decimal" min="0" step="${step}"></div></div>`,
-        )
-        .join("");
+      `<div class="name"><span class="swatch" style="background:${use.color}"></span><span class="use-label" data-use="${id}">${escapeHtml(useLabel(use))}</span></div>` +
+      Object.entries(fields)
+        .map(([key, [lo, hi]]) => {
+          const [label, step] = FIELD_LABELS[key];
+          return `<div class="field"><label for="d-${id}-${key}">${label}</label><div class="field-control"><input id="d-${id}-${key}" data-use="${id}" data-key="${key}" type="number" inputmode="decimal" min="${lo}" max="${hi}" step="${step}"></div></div>`;
+        })
+        .join("") +
+      `<p class="derived" id="derived-${id}"></p>`;
     el.appendChild(row);
   }
   el.addEventListener("input", (e) => {
     const input = e.target.closest("input[data-use]");
     if (!input) return;
+    const [lo, hi] = ZONE_FIELDS[input.dataset.use][input.dataset.key];
     const n = Number(input.value);
-    const valid = input.value !== "" && Number.isFinite(n) && n >= 0;
-    input.parentElement.parentElement.classList.toggle("invalid", !valid);
+    const valid = input.value !== "" && Number.isFinite(n) && n >= lo && n <= hi;
+    input.classList.toggle("invalid", !valid);
     if (!valid) return;
-    city.assumptions.density[input.dataset.use][input.dataset.key] = n;
+    city.assumptions.zones[input.dataset.use][input.dataset.key] = n;
     changed();
   });
 }
+
+/** Per-zone rule-of-thumb readouts so a user can sanity-check their own assumptions. */
+function renderDerived() {
+  const a = city.assumptions;
+  for (const [id, z] of Object.entries(a.zones)) {
+    const el = document.getElementById(`derived-${id}`);
+    if (!el) continue;
+    if (id === "building") {
+      const perAcre = z.footprintSqFt > 0 ? (43560 * z.coveragePct) / 100 / z.footprintSqFt : 0;
+      el.textContent = `${formatNumber(perAcre, 1)} buildings/ac · ${formatNumber(perAcre * z.unitsPerBuilding, 1)} DU/ac · FAR ${formatNumber((perAcre * z.footprintSqFt * z.floors) / 43560, 2)}` + (z.source === "home-design-planner" ? " · imported from Home Design Planner" : " · EXAMPLE building");
+      continue;
+    }
+    const gfaPerAcre = 43560 * z.far;
+    const bits = [];
+    if (z.unitsPerAcre !== undefined) {
+      const resFloor = gfaPerAcre * (1 - (z.nonResSharePct ?? 0) / 100);
+      bits.push(`${formatNumber(z.unitsPerAcre * z.personsPerUnit, 0)} people/ac`);
+      if (z.unitsPerAcre > 0) bits.push(`≈ ${formatNumber(resFloor / z.unitsPerAcre, 0)} sq ft of floor per DU`);
+    }
+    if (z.sqftPerJob) {
+      const share = (z.nonResSharePct ?? 100) / 100;
+      bits.push(`${formatNumber((gfaPerAcre * share) / z.sqftPerJob, 0)} jobs/ac`);
+    }
+    bits.push(`${formatNumber(gfaPerAcre, 0)} sq ft floor/ac`);
+    el.textContent = bits.join(" · ");
+  }
+}
+
 function syncInputs() {
   $("#cols").value = city.cols;
   $("#rows").value = city.rows;
   $("#cellFeet").value = city.assumptions.cellFeet;
   $("#walkFull").value = city.assumptions.walk.fullScoreFeet;
   $("#walkZero").value = city.assumptions.walk.zeroScoreFeet;
+  $("#rowWidth").value = city.assumptions.rowWidthFt;
   for (const input of document.querySelectorAll("#density input")) {
-    input.value = city.assumptions.density[input.dataset.use][input.dataset.key];
+    input.value = city.assumptions.zones[input.dataset.use][input.dataset.key];
+    input.classList.remove("invalid");
   }
+  refreshBuildingLabels();
   renderStats();
 }
-function bindSimple(id, apply) {
+function bindSimple(id, lo, hi, apply) {
   $(id).addEventListener("input", (e) => {
     const n = Number(e.target.value);
-    if (e.target.value === "" || !Number.isFinite(n)) return;
+    const ok = e.target.value !== "" && Number.isFinite(n) && n >= lo && n <= hi;
+    e.target.classList.toggle("invalid", !ok);
+    if (!ok) return;
     apply(n);
+    changed();
   });
 }
-bindSimple("#cellFeet", (n) => {
-  city.assumptions.cellFeet = Math.max(20, Math.min(2000, n));
-  changed();
+bindSimple("#cellFeet", 20, 2000, (n) => (city.assumptions.cellFeet = n));
+bindSimple("#rowWidth", 1, 1000, (n) => (city.assumptions.rowWidthFt = n));
+bindSimple("#walkFull", 0, 20000, (n) => {
+  city.assumptions.walk.fullScoreFeet = n;
+  if (city.assumptions.walk.zeroScoreFeet <= n) {
+    city.assumptions.walk.zeroScoreFeet = n + 1;
+    $("#walkZero").value = n + 1;
+  }
 });
-bindSimple("#walkFull", (n) => {
-  city.assumptions.walk.fullScoreFeet = Math.max(0, n);
-  if (city.assumptions.walk.zeroScoreFeet <= n) city.assumptions.walk.zeroScoreFeet = n + 1;
-  changed();
-});
-bindSimple("#walkZero", (n) => {
+bindSimple("#walkZero", 1, 40000, (n) => {
   city.assumptions.walk.zeroScoreFeet = Math.max(city.assumptions.walk.fullScoreFeet + 1, n);
-  changed();
 });
 for (const id of ["#cols", "#rows"]) {
   $(id).addEventListener("change", () => {
@@ -528,6 +591,28 @@ $("#export-csv").addEventListener("click", () => {
   download("city-stats.csv", new Blob([statsToCsv(city)], { type: "text/csv" }));
   setStatus("Exported city-stats.csv.");
 });
+$("#export-summary").addEventListener("click", () => {
+  download("site-summary.json", new Blob([JSON.stringify(citySummary(city), null, 2)], { type: "application/json" }));
+  setStatus('Exported site-summary.json. In the Infrastructure Estimator, use "Import from City Planner".');
+});
+$("#import-building").addEventListener("click", () => $("#building-file").click());
+$("#building-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 200_000) throw new Error("That file is too large to be a building type.");
+    const bt = parseBuildingType(await file.text());
+    pushUndo();
+    applyBuildingType(city, bt);
+    syncInputs();
+    changed();
+    setCode("B");
+    setStatus(`Imported "${bt.name}" (${formatNumber(bt.footprintSqFt)} sq ft footprint, ${bt.floors} floor${bt.floors === 1 ? "" : "s"}, ${bt.unitsPerBuilding} DU). Paint parcels with it. Undo reverses the import.`);
+  } catch (err) {
+    setStatus(`Could not import: ${err.message}`);
+  }
+});
 $("#import-json").addEventListener("click", () => $("#import-file").click());
 $("#import-file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -577,7 +662,7 @@ $("#export-png").addEventListener("click", () => {
   }
   c.fillStyle = "#c2b8a8";
   c.font = '500 13px "Source Sans 3", system-ui, sans-serif';
-  c.fillText("EXAMPLE density assumptions, not market data. Sketch for discussion only.", 16, mapH + 92);
+  c.fillText("EXAMPLE density, FAR and job assumptions, not real data. Schematic sketch for discussion only.", 16, mapH + 92);
   off.toBlob((blob) => {
     if (blob) {
       download("city-map.png", blob);
@@ -594,4 +679,3 @@ syncInputs();
 layout();
 changed();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
-window.__city = () => city;

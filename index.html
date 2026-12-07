@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="A zoning and land-use block planner. Paint parcels, then see land-use mix, estimated population and jobs, park space per resident, road share and a simple walkability score.">
+  <meta name="description" content="A zoning and land-use block planner. For early urban-development studies: paint parcels with zones and see acres, dwelling units, density, FAR, jobs, park acres per 1,000 residents, street right-of-way share and a walkability heuristic.">
   <meta name="theme-color" content="#f3efe6">
   <title>City Planner</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231a1714'/%3E%3Crect x='5' y='5' width='10' height='10' fill='%23e3a857'/%3E%3Crect x='17' y='5' width='10' height='10' fill='%237fae6b'/%3E%3Crect x='5' y='17' width='10' height='10' fill='%23c95a5a'/%3E%3Crect x='17' y='17' width='10' height='10' fill='%236f8fc4'/%3E%3C/svg%3E">
@@ -21,11 +21,19 @@
       </svg>
       <div>
         <h1>City Planner</h1>
-        <p class="lede">Paint a grid of parcels with land uses. See the mix, who might live and work there, how much park each resident gets, and how walkable it is. A thinking tool, not a plan.</p>
+        <p class="lede">An early-stage urban-development sketch tool. Paint parcels with zones and see acres, dwelling units, density, floor area, jobs, parkland per 1,000 residents and street right-of-way. A thinking tool, not a plan or a forecast.</p>
       </div>
     </header>
+    <nav class="flow" aria-label="Urban development toolkit">
+      <span class="flow-label">Urban development toolkit</span>
+      <a href="../home-design-planner/" title="Design one building type"><span class="n">1</span>Building</a>
+      <span class="arrow" aria-hidden="true">→</span>
+      <a href="../city-planner/" aria-current="page" title="Lay out zones and streets"><span class="n">2</span>Site</a>
+      <span class="arrow" aria-hidden="true">→</span>
+      <a href="../infrastructure-estimator/" title="Price streets and utilities"><span class="n">3</span>Infrastructure</a>
+    </nav>
 
-    <div class="banner"><strong>Example assumptions.</strong> The densities, household sizes and walking distances are made-up starting points you can edit below. They are not real planning data or standards.</div>
+    <div class="banner"><strong>Example assumptions.</strong> Every density (DU/acre), household size, FAR, floor area per job, street width and walking distance is a made-up starting point you can edit below. None of it is real planning data, a code requirement, or a standard. Use your own jurisdiction's figures.</div>
 
     <div class="layout">
       <div>
@@ -36,6 +44,10 @@
           </div>
 
           <div class="palette" id="palette" role="radiogroup" aria-label="Land use"></div>
+          <div class="import-row">
+            <button type="button" class="btn-ghost" id="import-building">← Import from Home Design Planner</button>
+            <span class="hint">Load a building-type file to paint parcels with that building (the green “Building” use).</span>
+          </div>
 
           <div class="canvas-bar">
             <div class="toolbar" id="tools" role="toolbar" aria-label="Paint tools">
@@ -60,11 +72,14 @@
 
         <details class="panel assump" id="assump" open>
           <summary><span class="section-title">Assumptions</span> <span class="example-flag">Editable examples</span></summary>
-          <p class="hint">Change any number and every total updates. These are placeholders, not data. Use your own city's figures.</p>
+          <p class="hint">Change any number and every total updates. Homes come from dwelling units per acre (DU/ac). Floor area comes from FAR (floor area ÷ land area). Jobs come from non-residential floor area ÷ floor area per job. The grey line under each zone shows what your numbers imply.</p>
           <div class="grid-3 sizes">
             <div class="field"><label for="cols">Columns</label><div class="field-control"><input id="cols" type="number" inputmode="numeric" min="4" max="60" step="1"></div></div>
             <div class="field"><label for="rows">Rows</label><div class="field-control"><input id="rows" type="number" inputmode="numeric" min="4" max="60" step="1"></div></div>
-            <div class="field"><label for="cellFeet">Parcel size</label><div class="field-control"><input id="cellFeet" type="number" inputmode="numeric" min="20" step="10"><span class="suffix">ft</span></div></div>
+            <div class="field"><label for="cellFeet">Parcel square size</label><div class="field-control"><input id="cellFeet" type="number" inputmode="numeric" min="20" max="2000" step="10"><span class="suffix">ft</span></div></div>
+          </div>
+          <div class="grid-3 sizes">
+            <div class="field"><label for="rowWidth">Street right-of-way width</label><div class="field-control"><input id="rowWidth" type="number" inputmode="numeric" min="1" max="1000" step="5"><span class="suffix">ft</span></div></div>
           </div>
           <div class="density-grid" id="density"></div>
           <div class="grid-2 sizes">
@@ -77,10 +92,11 @@
         <section class="assumptions" aria-labelledby="how-title">
           <h2 id="how-title">How the numbers work</h2>
           <ul>
-            <li>Each square is one parcel of the size you set. Roads are parcels too, so road share is the percent of parcels that are road.</li>
-            <li>Residential: acres × units per acre × people per unit. Jobs: acres × jobs per acre. Parks and roads add none.</li>
-            <li>Walkability: for each residential parcel, straight-line (grid) distance to the nearest commercial parcel and nearest park. Score is 100 inside the "full" distance and falls in a straight line to 0 at the "zero" distance. Shops count 60% and parks 40%. The city score is weighted by population.</li>
-            <li>This is a simple heuristic. It does not follow streets or measure real walking routes. It is not the commercial Walk Score.</li>
+            <li>Each square is one parcel of the size you set (200 ft = 0.92 acre). All areas are reported in acres.</li>
+            <li>The map is schematic. A street square counts as one parcel-length of street with the right-of-way width you set, not the whole square. Where streets cross, the street length counts both directions and the shared crossing area is counted once. Gross land area = every non-street square + street right-of-way.</li>
+            <li>Dwelling units = acres × DU/acre. Residents = units × people per DU. Floor area = acres × 43,560 × FAR. Jobs = non-residential floor area ÷ sq ft per job. Mixed use has both homes and jobs, split by its non-residential floor share.</li>
+            <li>Gross density = units ÷ gross acres. Net residential density = units ÷ residential and mixed-use acres. Net FAR = floor area ÷ developed land (not streets, parks or undeveloped land).</li>
+            <li>Walkability is a simple heuristic. For each home square it takes the grid distance to the nearest shop (commercial or mixed use) and the nearest park. A distance scores 100 inside the "full" distance and falls in a straight line to 0 at the "zero" distance. Shops count 60% and parks 40%, and the map score is weighted by residents. It doesn't follow streets or measure real walking routes, and it isn't the commercial Walk Score.</li>
           </ul>
         </section>
       </div>
@@ -103,6 +119,8 @@
 
         <ul class="stats" id="stats"></ul>
 
+        <button type="button" class="btn btn-flow" id="export-summary">Export for Infrastructure Estimator →</button>
+        <p class="hint">Saves acres, street length, dwelling units, jobs, parks and building types as a site summary the Infrastructure Estimator can price.</p>
         <div class="actions">
           <button type="button" class="btn" id="export-png">Export PNG</button>
           <button type="button" class="btn" id="export-csv">Export stats CSV</button>
@@ -112,6 +130,7 @@
           <button type="button" class="btn-ghost" id="clear">Clear map</button>
         </div>
         <input type="file" id="import-file" accept="application/json,.json" hidden>
+        <input type="file" id="building-file" accept="application/json,.json" hidden>
         <p class="hint">Your map saves automatically in this browser (localStorage). Nothing is uploaded.</p>
       </aside>
     </div>
