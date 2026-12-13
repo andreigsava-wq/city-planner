@@ -2,11 +2,12 @@ import {
   USES, USE_BY_ID, MAX_SIZE, MIN_SIZE, ZONE_FIELDS, cellAcres, citySummary, cityStats, emptyCity,
   fillRect, floodFill, formatNumber, getCell, paintLine, parseCity, resizeCity, sampleCity, serializeCity,
   statsToCsv, walkLabel, parseBuildingType, applyBuildingType, addCatalogEntry, usesFor, useByCode, useById,
-  BUILDING_LIBRARY_KEY,
+  BUILDING_LIBRARY_KEY, captureScenario, compareScenarios, scenarioReport, scenarioToCity, parseScenario,
 } from "./city.js";
 import { createView3D } from "./view3d.js";
 
 const STORAGE_KEY = "city-planner:v1";
+const SCENARIO_KEY = "city-planner:scenarios";
 const $ = (sel) => document.querySelector(sel);
 const canvas = $("#map");
 const ctx = canvas.getContext("2d");
@@ -695,6 +696,127 @@ $("#clear").addEventListener("click", () => {
   loadCity(fresh, "Empty grid. Paint blocks, buildings and streets, then open 3D view to see them. Undo brings your last map back.");
 });
 
+// ---------- scenario comparison ----------
+let scenarios = loadStoredScenarios();
+
+function loadStoredScenarios() {
+  const empty = { baseline: null, alternative: null };
+  try {
+    const raw = JSON.parse(localStorage.getItem(SCENARIO_KEY) || "null");
+    if (!raw || typeof raw !== "object") return empty;
+    const one = (value) => {
+      if (!value) return null;
+      try {
+        return parseScenario(value);
+      } catch {
+        return null;
+      }
+    };
+    return { baseline: one(raw.baseline), alternative: one(raw.alternative) };
+  } catch {
+    return empty;
+  }
+}
+
+function persistScenarios() {
+  try {
+    localStorage.setItem(SCENARIO_KEY, JSON.stringify(scenarios));
+  } catch {
+    setStatus("This browser blocked saving the comparison. It still shows until you reload.");
+  }
+}
+
+function showCount(n, digits = 0) {
+  if (n === null || n === undefined) return "n/a";
+  return formatNumber(n, digits);
+}
+function showDelta(n, digits = 0) {
+  if (n === null || n === undefined) return "n/a";
+  if (n > 0) return `+${formatNumber(n, digits)}`;
+  return formatNumber(n, digits);
+}
+
+const COMPARE_ROWS = [
+  ["Residents", "population", 0],
+  ["Jobs", "jobs", 0],
+  ["Dwelling units", "dwellingUnits", 0],
+  ["Street length (ft)", "streetLengthFt", 0],
+  ["Intersections", "intersections", 0],
+  ["Gross acres", "grossAcres", 2],
+  ["Park acres", "parkAcres", 2],
+  ["Walk score", "walkScore", 0],
+];
+
+function scenarioSide(snap, side) {
+  const report = scenarioReport(snap);
+  return `<div class="scenario-side"><strong>${escapeHtml(snap.name)}</strong><span>${showCount(report.population)} residents · ${showCount(report.jobs)} jobs · ${showCount(report.streetLengthFt)} ft of street</span><span class="scenario-buttons"><button type="button" class="btn-ghost" data-act="load" data-side="${side}">Load onto map</button><button type="button" class="btn-ghost" data-act="export" data-side="${side}" title="Download this saved plan as a site summary">Export summary</button></span></div>`;
+}
+
+function renderCompare() {
+  const body = $("#compare-body");
+  if (!body) return;
+  const ready = !!(scenarios.baseline && scenarios.alternative);
+  $("#export-compare").disabled = !ready;
+  $("#clear-scenarios").disabled = !scenarios.baseline && !scenarios.alternative;
+  let html = "";
+  if (scenarios.baseline) html += scenarioSide(scenarios.baseline, "baseline");
+  if (scenarios.alternative) html += scenarioSide(scenarios.alternative, "alternative");
+  if (ready) {
+    const cmp = compareScenarios(scenarios.baseline, scenarios.alternative);
+    const rows = COMPARE_ROWS.map(([label, key, digits]) => `<tr><td>${label}</td><td>${showCount(cmp.baseline[key], digits)}</td><td>${showCount(cmp.alternative[key], digits)}</td><td>${showDelta(cmp.delta[key], digits)}</td></tr>`).join("");
+    const changedUses = cmp.landUse.filter((row) => row.deltaAcres !== 0);
+    const land = changedUses.length
+      ? `<h3 class="mini-title">Land-use change</h3><ul class="mixlist">${changedUses.map((row) => `<li>${escapeHtml(row.label)}<span class="pct">${showDelta(row.deltaAcres, 2)} ac</span></li>`).join("")}</ul>`
+      : `<p class="hint">Land-use acres match in both plans.</p>`;
+    html += `<table class="compare-table"><caption>Change is the alternative minus the baseline. Street length is the road, water, sewer and storm quantity. A street square counts only its right-of-way, so removing streets can raise gross acres.</caption><thead><tr><th>Item</th><th>Base</th><th>Alt</th><th>Change</th></tr></thead><tbody>${rows}</tbody></table>${land}`;
+  }
+  body.innerHTML = html;
+}
+
+function saveSide(side) {
+  const name = side === "baseline" ? "Baseline" : "Alternative";
+  scenarios[side] = captureScenario(city, name);
+  persistScenarios();
+  renderCompare();
+  if (scenarios.baseline && scenarios.alternative) {
+    const cmp = compareScenarios(scenarios.baseline, scenarios.alternative);
+    setStatus(`Saved this plan as the ${name.toLowerCase()}. Change from the other plan: ${showDelta(cmp.delta.population)} residents, ${showDelta(cmp.delta.jobs)} jobs, ${showDelta(cmp.delta.streetLengthFt)} ft of street.`);
+    return;
+  }
+  setStatus(`Saved this plan as the ${name.toLowerCase()}. Save the other version to compare them.`);
+}
+
+$("#save-baseline").addEventListener("click", () => saveSide("baseline"));
+$("#save-alternative").addEventListener("click", () => saveSide("alternative"));
+$("#compare-body").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const side = btn.dataset.side === "alternative" ? "alternative" : "baseline";
+  const snap = scenarios[side];
+  if (!snap) return;
+  if (btn.dataset.act === "load") {
+    loadCity(scenarioToCity(snap), `Loaded "${snap.name}" onto the map. The saved comparison is still there.`);
+    return;
+  }
+  if (btn.dataset.act === "export") {
+    const summary = scenarioReport(snap).siteSummary;
+    download(`${side}-site-summary.json`, new Blob([JSON.stringify(summary, null, 2)], { type: "application/json" }));
+    setStatus(`Exported ${side}-site-summary.json from "${snap.name}". In the Infrastructure Estimator, use "Import from City Planner".`);
+  }
+});
+$("#export-compare").addEventListener("click", () => {
+  if (!scenarios.baseline || !scenarios.alternative) return;
+  const report = compareScenarios(scenarios.baseline, scenarios.alternative);
+  download("scenario-comparison.json", new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+  setStatus("Exported scenario-comparison.json. Each siteSummary in that file is a site summary the Infrastructure Estimator can import.");
+});
+$("#clear-scenarios").addEventListener("click", () => {
+  scenarios = { baseline: null, alternative: null };
+  persistScenarios();
+  renderCompare();
+  setStatus("Cleared the saved baseline and alternative. The map is unchanged.");
+});
+
 function download(name, blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -803,4 +925,5 @@ buildDensity();
 syncInputs();
 layout();
 changed();
+renderCompare();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);

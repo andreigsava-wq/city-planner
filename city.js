@@ -1,6 +1,8 @@
 /**
  * Land-use block planner math for early urban-development studies.
  * Pure functions only: no DOM, no storage.
+ * Scenario comparison freezes two plans and reports the change in land use,
+ * population, jobs, and the street quantities the Infrastructure Estimator prices.
  * Every density, FAR, job and walking number is an EXAMPLE assumption the user edits.
  * None of it is real planning data, a standard, or a forecast.
  */
@@ -566,7 +568,173 @@ export function citySummary(city) {
     population: Math.round(s.population),
     jobs: Math.round(s.jobs),
     buildingFloorAreaSqFt: Math.round(s.gfa),
+    // Extra field. Older readers, including the Infrastructure Estimator, ignore it.
+    landUse: sharePercents(s.mix
+      .filter((m) => m.acres > 0 || m.cells > 0)
+      .map((m) => ({
+        id: m.id,
+        label: m.label,
+        acres: r(m.acres),
+        percent: m.percent,
+        cells: m.cells,
+      }))),
     buildingTypes,
+  };
+}
+
+export const SCENARIO_COMPARISON_SCHEMA = "urban-dev/scenario-comparison";
+
+function scenarioName(name, fallback = "Scenario") {
+  const text = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
+  return text ? text.slice(0, 60) : fallback;
+}
+
+/**
+ * Freeze a plan so later edits to the live map do not change it.
+ * The result is plain data: a name plus the map parseCity already understands.
+ */
+export function captureScenario(city, name) {
+  const frozen = parseCity(serializeCity(city));
+  return {
+    name: scenarioName(name),
+    cols: frozen.cols,
+    rows: frozen.rows,
+    cells: frozen.cells.slice(),
+    assumptions: frozen.assumptions,
+    catalog: frozen.catalog.map((entry) => ({ ...entry })),
+  };
+}
+
+function scenarioRows(scenario) {
+  const { cols, rows, cells } = scenario;
+  if (!Array.isArray(cells)) throw new Error("This is not a saved scenario.");
+  const alreadyRows = cells.length === rows && typeof cells[0] === "string" && cells[0].length !== 1;
+  if (alreadyRows) return cells;
+  const out = [];
+  for (let y = 0; y < rows; y += 1) {
+    let line = "";
+    for (let x = 0; x < cols; x += 1) {
+      const ch = cells[y * cols + x];
+      line += typeof ch === "string" && ch.length === 1 ? ch : NONE;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/** Turn a saved scenario (or a scenario JSON object) back into a city map. */
+export function scenarioToCity(scenario) {
+  if (!scenario || typeof scenario !== "object") throw new Error("This is not a saved scenario.");
+  return parseCity({
+    version: 3,
+    cols: scenario.cols,
+    rows: scenario.rows,
+    cells: scenarioRows(scenario),
+    assumptions: scenario.assumptions,
+    catalog: scenario.catalog,
+  });
+}
+
+/** Read a scenario snapshot. Throws on garbage. A blank name becomes "Scenario". */
+export function parseScenario(input) {
+  const raw = typeof input === "string" ? JSON.parse(input) : input;
+  if (!raw || typeof raw !== "object") throw new Error("This is not a saved scenario.");
+  return captureScenario(scenarioToCity(raw), raw.name);
+}
+
+/**
+ * One side of a comparison. Counts match citySummary(), which is the file the
+ * Infrastructure Estimator imports (street length becomes road, water, sewer and storm).
+ */
+export function scenarioReport(scenario) {
+  const city = scenarioToCity(scenario);
+  const summary = citySummary(city);
+  const stats = cityStats(city);
+  const per = (num, den) => (den > 0 ? round(num / den, 2) : null);
+  return {
+    name: scenarioName(scenario && scenario.name),
+    population: summary.population,
+    jobs: summary.jobs,
+    dwellingUnits: summary.dwellingUnits,
+    grossAcres: summary.grossAcres,
+    netDevelopedAcres: summary.netDevelopedAcres,
+    parkAcres: summary.parkAcres,
+    streetLengthFt: summary.streetLengthFt,
+    streetRowWidthFt: summary.streetRowWidthFt,
+    intersections: summary.intersections,
+    buildingFloorAreaSqFt: summary.buildingFloorAreaSqFt,
+    jobsPerDwellingUnit: per(summary.jobs, summary.dwellingUnits),
+    grossDensityDUA: per(summary.dwellingUnits, summary.grossAcres),
+    parkAcresPer1000: summary.population > 0 ? round((summary.parkAcres * 1000) / summary.population, 2) : null,
+    walkScore: stats.walk.score === null ? null : Math.round(stats.walk.score),
+    landUse: summary.landUse,
+    siteSummary: summary,
+  };
+}
+
+const REPORT_DELTAS = [
+  "population", "jobs", "dwellingUnits", "grossAcres", "netDevelopedAcres", "parkAcres",
+  "streetLengthFt", "intersections", "buildingFloorAreaSqFt", "jobsPerDwellingUnit",
+  "grossDensityDUA", "parkAcresPer1000", "walkScore",
+];
+
+function subtract(baseline, alternative) {
+  if (baseline === null || alternative === null) return null;
+  return round(alternative - baseline, 2);
+}
+
+function landUseDelta(baseline, alternative) {
+  const order = [];
+  const seen = new Set();
+  for (const row of baseline.landUse.concat(alternative.landUse)) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    order.push(row.id);
+  }
+  return order.map((id) => {
+    const left = baseline.landUse.find((row) => row.id === id);
+    const right = alternative.landUse.find((row) => row.id === id);
+    const baselineAcres = left ? left.acres : 0;
+    const alternativeAcres = right ? right.acres : 0;
+    return {
+      id,
+      label: (right || left).label,
+      baselineAcres,
+      alternativeAcres,
+      deltaAcres: round(alternativeAcres - baselineAcres, 2),
+      baselinePercent: left ? left.percent : 0,
+      alternativePercent: right ? right.percent : 0,
+    };
+  });
+}
+
+/**
+ * Compare two saved plans. Change is alternative minus baseline.
+ * A null change means one side has no ratio (no homes, so no jobs per home or walk score).
+ * Each side's siteSummary is a complete urban-dev/site-summary.
+ */
+export function compareScenarios(baseline, alternative) {
+  if (!baseline || !alternative) throw new Error("Compare needs a baseline and an alternative.");
+  const base = scenarioReport(baseline);
+  const alt = scenarioReport(alternative);
+  const delta = {};
+  for (const key of REPORT_DELTAS) delta[key] = subtract(base[key], alt[key]);
+  const pack = (key) => ({ baseline: base[key], alternative: alt[key], delta: delta[key] });
+  return {
+    schema: SCENARIO_COMPARISON_SCHEMA,
+    version: SCHEMA_VERSION,
+    source: "city-planner",
+    note: "Two plans compared from EXAMPLE assumptions in City Planner. Not a forecast. streetLengthFt is the length the Infrastructure Estimator uses for road, water, sewer and storm. Each siteSummary is an urban-dev/site-summary that app can import.",
+    baseline: base,
+    alternative: alt,
+    delta,
+    landUse: landUseDelta(base, alt),
+    infrastructure: {
+      streetLengthFt: pack("streetLengthFt"),
+      intersections: pack("intersections"),
+      dwellingUnits: pack("dwellingUnits"),
+      grossAcres: pack("grossAcres"),
+    },
   };
 }
 
@@ -690,6 +858,20 @@ export function statsToCsv(city) {
   }
   rows.push(["Assumption", "Walk score full / zero distance", `${a.walk.fullScoreFeet} / ${a.walk.zeroScoreFeet}`, "ft"]);
   return rows.map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
+}
+
+/** Percents to 0.1, adjusted on the largest share so a rounded mix still adds to 100. */
+function sharePercents(rows) {
+  const total = rows.reduce((n, row) => n + row.percent, 0);
+  if (!(total > 0)) return rows.map((row) => ({ ...row, percent: 0 }));
+  const tenths = rows.map((row) => Math.round((row.percent / total) * 1000));
+  const drift = 1000 - tenths.reduce((n, value) => n + value, 0);
+  let largest = 0;
+  rows.forEach((row, i) => {
+    if (row.percent > rows[largest].percent) largest = i;
+  });
+  tenths[largest] += drift;
+  return rows.map((row, i) => ({ ...row, percent: tenths[i] / 10 }));
 }
 
 function round(n, d) {

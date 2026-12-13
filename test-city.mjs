@@ -4,7 +4,17 @@ import {
   defaultAssumptions, cellAcres, zoneYield, countUses, distanceField, distanceScore, walkability,
   cityStats, sampleCity, serializeCity, parseCity, statsToCsv, csvCell, walkLabel, WALK_WEIGHTS,
   streetNetwork, citySummary, SQFT_PER_ACRE, parseBuildingType, applyBuildingType,
+  captureScenario, scenarioReport, compareScenarios, parseScenario, scenarioToCity, SCENARIO_COMPARISON_SCHEMA,
 } from "./city.js";
+
+let passed = 0;
+for (const key of ["equal", "ok", "deepEqual", "throws"]) {
+  const fn = assert[key].bind(assert);
+  assert[key] = (...args) => {
+    fn(...args);
+    passed += 1;
+  };
+}
 
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 // A parcel size that makes exactly 1 acre, so density numbers read straight through.
@@ -349,4 +359,148 @@ assert.ok(csv.includes("DU per gross acre"));
 assert.ok(csv.endsWith("\n"));
 assert.ok(!statsToCsv(emptyCity(4, 4)).includes("NaN"));
 
-console.log("All city tests passed.");
+// ---- land use on the site summary (older readers ignore the extra field) ----
+const mixMap = acreCity(4, 4); // 16 one-acre parcels, no streets, so percents are exact
+fillRect(mixMap, 0, 0, 3, 0, "L"); // 4 acres low density
+fillRect(mixMap, 0, 1, 1, 1, "C"); // 2 acres commercial
+const mixSum = citySummary(mixMap);
+const mixById = Object.fromEntries(mixSum.landUse.map((row) => [row.id, row]));
+assert.equal(mixSum.schema, "urban-dev/site-summary");
+assert.equal(mixSum.version, 1);
+assert.equal(mixById.res_low.acres, 4);
+assert.equal(mixById.res_low.percent, 25);
+assert.equal(mixById.res_low.cells, 4);
+assert.equal(mixById.commercial.acres, 2);
+assert.equal(mixById.commercial.percent, 12.5);
+assert.equal(mixById.none.acres, 10);
+assert.equal(mixById.none.percent, 62.5);
+assert.equal(mixSum.landUse.reduce((n, row) => n + row.percent, 0), 100);
+assert.equal(citySummary(sampleCity()).landUse.reduce((n, row) => n + row.percent, 0), 100);
+assert.equal(mixSum.population, 4 * 5 * 2.7);
+assert.equal(mixSum.jobs, Math.round((2 * 43560 * 0.5) / 400));
+assert.equal(citySummary(emptyCity(4, 4)).landUse.length, 1); // undeveloped only
+
+// ---- scenario comparison ----
+// Baseline: those 4 acres of low density. Alternative: half of them become commercial.
+const baseLive = acreCity(4, 4);
+fillRect(baseLive, 0, 0, 3, 0, "L");
+const altLive = acreCity(4, 4);
+fillRect(altLive, 0, 0, 1, 0, "L");
+fillRect(altLive, 2, 0, 3, 0, "C");
+const baseSnap = captureScenario(baseLive, "  Low density  ");
+const altSnap = captureScenario(altLive, "n".repeat(80));
+assert.equal(baseSnap.name, "Low density");
+assert.equal(altSnap.name.length, 60);
+assert.equal(captureScenario(baseLive, "   ").name, "Scenario");
+assert.equal(captureScenario(baseLive, 12).name, "Scenario");
+assert.notEqual(baseSnap.cells, baseLive.cells);
+// Editing the live plan leaves the frozen snapshot on the numbers it was saved with.
+baseLive.assumptions.zones.res_low.unitsPerAcre = 80;
+baseLive.cells[0] = "C";
+const baseReport = scenarioReport(baseSnap);
+assert.equal(baseReport.dwellingUnits, 20);
+assert.equal(baseReport.population, 54);
+assert.equal(baseReport.jobs, 0);
+assert.equal(baseReport.grossAcres, 16);
+assert.equal(baseReport.jobsPerDwellingUnit, 0);
+assert.equal(baseReport.grossDensityDUA, 1.25);
+assert.equal(baseReport.siteSummary.schema, "urban-dev/site-summary");
+assert.equal(baseReport.landUse.find((row) => row.id === "res_low").acres, 4);
+
+const cmp = compareScenarios(baseSnap, altSnap);
+assert.equal(cmp.schema, SCENARIO_COMPARISON_SCHEMA);
+assert.equal(cmp.version, 1);
+assert.equal(cmp.source, "city-planner");
+assert.ok(cmp.note.includes("EXAMPLE"));
+assert.ok(cmp.note.includes("streetLengthFt"));
+assert.equal(cmp.delta.population, 27 - 54);
+assert.equal(cmp.delta.dwellingUnits, 10 - 20);
+assert.equal(cmp.delta.jobs, Math.round((2 * 43560 * 0.5) / 400));
+assert.equal(cmp.delta.streetLengthFt, 0);
+assert.equal(cmp.delta.intersections, 0);
+assert.equal(cmp.delta.grossAcres, 0);
+assert.equal(cmp.delta.jobsPerDwellingUnit, 10.9);
+assert.equal(cmp.delta.grossDensityDUA, -0.62);
+assert.equal(cmp.baseline.siteSummary.dwellingUnits, 20);
+assert.equal(cmp.alternative.siteSummary.dwellingUnits, 10);
+assert.equal(cmp.alternative.siteSummary.jobs, 109);
+assert.equal(cmp.infrastructure.streetLengthFt.baseline, cmp.baseline.siteSummary.streetLengthFt);
+assert.equal(cmp.infrastructure.dwellingUnits.delta, cmp.delta.dwellingUnits);
+assert.equal(cmp.infrastructure.grossAcres.alternative, cmp.alternative.siteSummary.grossAcres);
+const low = cmp.landUse.find((row) => row.id === "res_low");
+const shops = cmp.landUse.find((row) => row.id === "commercial");
+const emptyUse = cmp.landUse.find((row) => row.id === "none");
+assert.equal(low.baselineAcres, 4);
+assert.equal(low.alternativeAcres, 2);
+assert.equal(low.deltaAcres, -2);
+assert.equal(low.baselinePercent, 25);
+assert.equal(low.alternativePercent, 12.5);
+assert.equal(shops.baselineAcres, 0);
+assert.equal(shops.deltaAcres, 2);
+assert.equal(shops.alternativePercent, 12.5);
+assert.equal(emptyUse.deltaAcres, 0);
+assert.equal(cmp.landUse[0].id, "none");
+assert.equal(cmp.landUse[1].id, "res_low");
+
+// Street length is the quantity the estimator turns into road, water, sewer and storm.
+const quiet = emptyCity(6, 5);
+const crossed = emptyCity(6, 5);
+fillRect(crossed, 0, 2, 5, 2, "R");
+fillRect(crossed, 3, 0, 3, 4, "R");
+const streets = compareScenarios(captureScenario(quiet, "No streets"), captureScenario(crossed, "Cross streets"));
+assert.equal(streets.infrastructure.streetLengthFt.delta, 2200);
+assert.equal(streets.infrastructure.intersections.delta, 1);
+assert.equal(streets.infrastructure.streetLengthFt.alternative, 2200);
+assert.equal(streets.alternative.siteSummary.intersections, 1);
+assert.ok(streets.delta.grossAcres < 0); // right-of-way is narrower than the parcel square it replaces
+assert.equal(streets.baseline.siteSummary.schema, "urban-dev/site-summary");
+assert.equal(streets.alternative.siteSummary.version, 1);
+assert.ok(Array.isArray(streets.alternative.siteSummary.buildingTypes));
+
+// A plan compared with itself changes nothing. Missing ratios stay null instead of becoming 0.
+const same = compareScenarios(captureScenario(sampleCity(), "Sample"), captureScenario(sampleCity(), "Sample again"));
+assert.ok(Object.values(same.delta).every((value) => value === 0));
+assert.ok(same.landUse.every((row) => row.deltaAcres === 0));
+assert.ok(same.baseline.population > 0);
+const blanks = compareScenarios(captureScenario(emptyCity(4, 4), "Empty"), captureScenario(emptyCity(4, 4), "Also empty"));
+assert.equal(blanks.delta.walkScore, null);
+assert.equal(blanks.delta.jobsPerDwellingUnit, null);
+assert.equal(blanks.delta.parkAcresPer1000, null);
+assert.equal(blanks.delta.population, 0);
+const walkable = emptyCity(4, 4);
+setCell(walkable, 1, 1, "X");
+setCell(walkable, 2, 1, "P");
+walkable.assumptions.walk = { fullScoreFeet: 400, zeroScoreFeet: 2640 };
+const walkCmp = compareScenarios(captureScenario(emptyCity(4, 4), "Empty"), captureScenario(walkable, "Corner shop"));
+assert.equal(walkCmp.baseline.walkScore, null);
+assert.equal(walkCmp.alternative.walkScore, 100);
+assert.equal(walkCmp.delta.walkScore, null);
+
+// An imported building type stays inside the frozen site summary after the live map changes.
+const typed = acreCity(4, 4);
+applyBuildingType(typed, {
+  name: "Sample duplex", footprintSqFt: 780, floors: 2, unitsPerBuilding: 2, costPerBuilding: 171600,
+});
+setCell(typed, 0, 0, "B");
+const typedSnap = captureScenario(typed, "Duplex block");
+typed.assumptions.zones.building.name = "Changed after save";
+setCell(typed, 0, 0, ".");
+const typedReport = scenarioReport(typedSnap);
+assert.equal(typedReport.siteSummary.buildingTypes[0].name, "Sample duplex");
+assert.equal(typedReport.siteSummary.buildingTypes[0].source, "home-design-planner");
+assert.ok(typedReport.dwellingUnits > 0);
+assert.equal(typedReport.landUse.some((row) => row.id === "building"), true);
+
+// Snapshots round-trip through JSON and reload as the same map.
+const restored = parseScenario(JSON.stringify(baseSnap));
+assert.equal(restored.name, "Low density");
+assert.deepEqual(restored.cells, baseSnap.cells);
+assert.deepEqual(restored.assumptions, baseSnap.assumptions);
+assert.deepEqual(scenarioToCity(restored).cells, scenarioToCity(baseSnap).cells);
+assert.throws(() => compareScenarios(null, baseSnap));
+assert.throws(() => compareScenarios(baseSnap, null));
+assert.throws(() => parseScenario({ schema: "urban-dev/site-summary", version: 1 }));
+assert.throws(() => parseScenario("not json"));
+assert.throws(() => scenarioReport(null));
+
+console.log(`All city tests passed (${passed}).`);
