@@ -132,6 +132,6 @@ No install and no network. From this folder:
 node test-city.mjs
 ```
 
-`npm test` runs the same file. [GitHub Actions](https://github.com/andreigsava-wq/city-planner/actions/workflows/test.yml) runs it on Node LTS for every push and pull request (`.github/workflows/test.yml`). The job checks out the repo and runs the test file. It does not install packages.
+`npm test` runs the same file. [GitHub Actions](https://github.com/andreigsava-wq/city-planner/actions/workflows/test.yml) runs it on Node LTS for every pull request, and for every push to `main` (`.github/workflows/test.yml`). The job checks out the repo and runs the test file. It does not install packages.
 
 Built by Andrei Sava. [thaeta.us](https://thaeta.us)
