@@ -312,7 +312,7 @@ a:hover { color: var(--accent-deep); }
 }
 @media print {
   body { background: #fff; }
-  .palette, .canvas-bar, .actions, .assump { display: none !important; }
+  .palette, .canvas-bar, .actions, .assump, .scenario-block { display: none !important; }
 }
 
 .stats li.group { display: block; padding: 14px 0 4px; border-bottom: 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--results-muted); }
@@ -332,6 +332,20 @@ a:hover { color: var(--accent-deep); }
 .flow a[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); }
 .flow a .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: 0.72rem; }
 .flow .arrow { color: var(--ink-faint); }
+.scenario-block { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--results-line); }
+.scenario-actions, .scenario-side .scenario-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.scenario-side { margin-top: 12px; font-size: 0.86rem; color: var(--results-muted); line-height: 1.35; }
+.scenario-side strong { display: block; color: var(--results-ink); margin-bottom: 2px; }
+.results .scenario-block .btn-ghost { border-color: var(--results-line); color: var(--results-ink); background: transparent; }
+.results .scenario-block .btn-ghost:hover { background: #26221e; color: var(--results-ink); }
+.results .scenario-block .btn { background: var(--results-ink); color: var(--results); }
+.results .scenario-block .btn:hover { background: #fff; }
+.compare-table { width: 100%; border-collapse: collapse; margin: 12px 0 2px; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.compare-table th, .compare-table td { padding: 5px 2px; border-bottom: 1px solid var(--results-line); text-align: right; }
+.compare-table th:first-child, .compare-table td:first-child { text-align: left; }
+.compare-table th { font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--results-muted); font-weight: 700; }
+.compare-table td:first-child { color: var(--results-muted); }
+.compare-table caption { caption-side: bottom; text-align: left; color: var(--results-muted); font-size: 0.78rem; padding-top: 6px; }
 .btn-flow { width: 100%; margin-top: 14px; }
 .results .btn-flow { background: var(--accent); color: #fff; }
 .results .btn-flow:hover { background: var(--accent-deep); }

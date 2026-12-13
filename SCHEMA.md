@@ -18,7 +18,7 @@ Every number in these files comes from **EXAMPLE assumptions** you can edit in t
 ## Rules that apply to both formats
 
 - `schema` (string, required) names the format. A file with another `schema` is refused with a message.
-- `version` (integer, required) is the format version. Today both formats are version **1**. A reader accepts every version from 1 up to the newest one it knows. A newer file is refused with "update the app" instead of being half-read. A missing or non-integer version is refused.
+- `version` (integer, required) is the format version. The building type, the site summary and the scenario comparison are version **1**. A reader accepts every version from 1 up to the newest one it knows. A newer file is refused with "update the app" instead of being half-read. A missing or non-integer version is refused.
 - Lengths are in feet, areas in square feet unless the name says acres, and money in US dollars with no currency symbol.
 - Readers clean every number: a negative, blank, `null`, `true`/`false` or non-numeric value becomes 0 (or the field's default), and values are clamped to sane limits.
 - Unknown extra fields are ignored, so a writer can add fields without breaking older readers. Removing or changing the meaning of a field needs a new version.
@@ -79,17 +79,51 @@ Written by the City Planner from the whole map. Read by the Infrastructure Estim
 | `population` | integer | Estimated residents |
 | `jobs` | integer | Estimated jobs |
 | `buildingFloorAreaSqFt` | number | Estimated floor area of all buildings |
+| `landUse` | array | Land-use mix. One entry per use that has area: `id`, `label`, `acres`, `percent` (share of gross acres, to 0.1, adjusted so the list adds to 100), `cells` (parcel squares). Street acres are the right-of-way, not the whole street square. Added without a version bump: older readers ignore it |
 | `buildingTypes` | array | One entry per building type placed on the map (empty if none), see below |
 
 Each `buildingTypes` entry: `name`, `source`, `count` (buildings, can be fractional), `units` (dwelling units of that type), `footprintSqFt`, `floors`, `unitsPerBuilding`, `estimatedCost` (all buildings of that type).
 
-How the Infrastructure Estimator uses it: street length becomes the street length and the water, sanitary sewer and storm drain lengths; `intersections`, `dwellingUnits` and `grossAcres` fill in their fields; line items are generated from the example unit costs. Cost per dwelling unit = total ÷ `dwellingUnits`, per acre = total ÷ `grossAcres`. Building types are listed with their building cost per DU next to the infrastructure cost per DU (infrastructure per DU ÷ (infrastructure per DU + building cost per DU)).
+How the Infrastructure Estimator uses it: street length becomes the street length and the water, sanitary sewer and storm drain lengths; `intersections`, `dwellingUnits` and `grossAcres` fill in their fields; line items are generated from the example unit costs. Cost per dwelling unit = total ÷ `dwellingUnits`, per acre = total ÷ `grossAcres`. Building types are listed with their building cost per DU next to the infrastructure cost per DU (infrastructure per DU ÷ (infrastructure per DU + building cost per DU)). The estimator does not read `landUse`; that list is there for people comparing plans.
+
+## `urban-dev/scenario-comparison`, version 1
+
+Written by the City Planner when you export a comparison of two saved plans. The Infrastructure Estimator does not read this file whole. Each of `baseline.siteSummary` and `alternative.siteSummary` is a complete `urban-dev/site-summary` (version 1), so either one can be saved on its own and imported there.
+
+Change is **alternative minus baseline**. A `null` change means one side has no ratio to subtract (no homes, so no jobs per home, park acres per 1,000 residents, or walk score).
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | string | `"urban-dev/scenario-comparison"` |
+| `version` | integer | `1` |
+| `source` | string | `"city-planner"` |
+| `note` | string | Reminder that the numbers come from EXAMPLE assumptions, and that `streetLengthFt` is the road, water, sewer and storm length |
+| `baseline`, `alternative` | object | One saved plan: `name`, the same counts as a site summary (`population`, `jobs`, `dwellingUnits`, `grossAcres`, `streetLengthFt`, `intersections`, …), `landUse`, `walkScore`, and `siteSummary` |
+| `delta` | object | Alternative minus baseline for those counts. `jobsPerDwellingUnit`, `grossDensityDUA`, `parkAcresPer1000` and `walkScore` are included |
+| `landUse` | array | One row per use present on either plan: `id`, `label`, `baselineAcres`, `alternativeAcres`, `deltaAcres`, `baselinePercent`, `alternativePercent` |
+| `infrastructure` | object | `streetLengthFt`, `intersections`, `dwellingUnits` and `grossAcres`, each as `{ baseline, alternative, delta }`. These are the quantities that change a road, water and sewer estimate |
+
+Example shape, with numbers omitted:
+
+```json
+{
+  "schema": "urban-dev/scenario-comparison",
+  "version": 1,
+  "source": "city-planner",
+  "baseline": { "name": "Baseline", "population": 0, "jobs": 0, "streetLengthFt": 0, "landUse": [], "siteSummary": { "schema": "urban-dev/site-summary", "version": 1 } },
+  "alternative": { "name": "Alternative", "siteSummary": { "schema": "urban-dev/site-summary", "version": 1 } },
+  "delta": { "population": 0, "jobs": 0, "streetLengthFt": 0 },
+  "landUse": [],
+  "infrastructure": { "streetLengthFt": { "baseline": 0, "alternative": 0, "delta": 0 } }
+}
+```
 
 ## Where the code is
 
 - Writer, building type: `buildingType()` in `home-design-planner/plan.js`
 - Reader, building type: `parseBuildingType()` and `applyBuildingType()` in `city-planner/city.js`
 - Writer, site summary: `citySummary()` in `city-planner/city.js`
+- Writer, scenario comparison: `captureScenario()`, `scenarioReport()` and `compareScenarios()` in `city-planner/city.js`
 - Reader, site summary: `parseSiteSummary()` and `applySiteSummary()` in `infrastructure-estimator/cost.js`
 
-Each repository has a copy of this file. Keep them the same.
+Each repository has a copy of this file. Keep them the same. This copy is the one that adds `landUse` and `urban-dev/scenario-comparison`. The copies in the Home Design Planner and the Infrastructure Estimator should be updated to match the next time those repos are edited. A site summary that includes `landUse` still imports in the estimator, which only reads the fields it knows.

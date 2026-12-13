@@ -107,6 +107,7 @@
             <li>Gross density = units ÷ gross acres. Net residential density = units ÷ residential and mixed-use acres. Net FAR = floor area ÷ developed land (not streets, parks or undeveloped land).</li>
             <li>Walkability is a simple heuristic. For each home square it takes the grid distance to the nearest shop (commercial or mixed use) and the nearest park. A distance scores 100 inside the "full" distance and falls in a straight line to 0 at the "zero" distance. Shops count 60% and parks 40%, and the map score is weighted by residents. It doesn't follow streets or measure real walking routes, and it isn't the commercial Walk Score.</li>
             <li>The 3D view is a basic preview of the same plan. Building height is estimated from each zone's FAR (assuming typical lot coverage) or from an imported building type's floors, at 12 ft per floor. Streets follow the right-of-way width you set. It is a sketch, not a massing study.</li>
+            <li>Compare scenarios freezes two plans. The change in street length is the change in road, water, sewer and storm length. Export comparison writes both site summaries; Export summary on one side writes just that plan, which the Infrastructure Estimator imports as-is.</li>
           </ul>
         </section>
       </div>
@@ -130,7 +131,22 @@
         <ul class="stats" id="stats"></ul>
 
         <button type="button" class="btn btn-flow" id="export-summary">Export for Infrastructure Estimator →</button>
-        <p class="hint">Saves acres, street length, dwelling units, jobs, parks and building types as a site summary the Infrastructure Estimator can price.</p>
+        <p class="hint">Saves acres, street length, dwelling units, jobs, parks, land use and building types as a site summary the Infrastructure Estimator can price. It ignores the land-use list and prices the street length as road, water, sewer and storm.</p>
+
+        <div class="scenario-block" id="scenario-block">
+          <h3 class="mini-title">Compare scenarios</h3>
+          <p class="hint">Save this plan as a baseline, change the map, then save an alternative. The table is alternative minus baseline. Street length is the change in road, water, sewer and storm the Infrastructure Estimator would price.</p>
+          <div class="scenario-actions">
+            <button type="button" class="btn-ghost" id="save-baseline">Save baseline</button>
+            <button type="button" class="btn-ghost" id="save-alternative">Save alternative</button>
+          </div>
+          <div id="compare-body" aria-live="polite"></div>
+          <div class="scenario-actions">
+            <button type="button" class="btn" id="export-compare" disabled>Export comparison</button>
+            <button type="button" class="btn-ghost" id="clear-scenarios" disabled>Clear</button>
+          </div>
+        </div>
+
         <div class="actions">
           <button type="button" class="btn" id="export-png">Export PNG</button>
           <button type="button" class="btn" id="export-csv">Export stats CSV</button>
